@@ -1,0 +1,189 @@
+# -*- coding: utf-8 -*-
+"""
+API que la interfaz web (pywebview) llama: selector de modulo y proyecto, dialogos
+nativos y las sesiones de cada modulo. Toda la interfaz pasa por `llamar`, que devuelve
+{ok, datos} o {ok: False, error} para que un error no deje la pantalla en blanco.
+
+@author: frecines
+"""
+import json
+import os
+import threading
+import traceback
+from datetime import datetime
+
+import qaqc_proyecto as qp
+import web_util as wu
+
+ARCHIVO_ERRORES = os.path.join(os.path.expanduser("~"), "QAQC_errores.log")
+FILTROS = {"excel": ("Archivos Excel (*.xlsx;*.xlsm;*.xls)",), "csv": ("Archivos CSV (*.csv)",),
+           "json": ("JSON (*.json)",), "todos": ("Todos los archivos (*.*)",)}
+
+
+class Ajustes:
+    """Preferencias del usuario (carpeta de proyectos, tema, datos del informe) en un JSON."""
+
+    def __init__(self, ruta=None):
+        self.ruta = ruta or os.path.join(wu.carpeta_usuario(), "ajustes.json")
+        try:
+            with open(self.ruta, encoding="utf-8") as f:
+                self.datos = json.load(f)
+        except (OSError, ValueError):
+            self.datos = {}
+
+    def get(self, clave, defecto=None):
+        return self.datos.get(clave, defecto)
+
+    def set(self, clave, valor):
+        self.datos[clave] = valor
+        try:
+            with open(self.ruta, "w", encoding="utf-8") as f:
+                json.dump(self.datos, f, ensure_ascii=False, indent=2)
+        except OSError:
+            pass
+
+
+def carpeta_por_defecto():
+    return os.path.join(os.path.expanduser("~"), "Documents", "Proyectos QAQC")
+
+
+def seguro(funcion):
+    """Convierte excepciones en {ok: False, error} y el resultado en JSON puro."""
+    def envoltura(*args, **kwargs):
+        try:
+            return {"ok": True, "datos": wu.limpiar(funcion(*args, **kwargs))}
+        except Exception as e:  # noqa: BLE001 - se informa al usuario, no se cierra la aplicacion
+            detalle = traceback.format_exc()
+            try:
+                with open(ARCHIVO_ERRORES, "a", encoding="utf-8") as f:
+                    f.write(f"\n[{datetime.now():%Y-%m-%d %H:%M:%S}] {funcion.__name__}\n{detalle}")
+            except OSError:
+                pass
+            mensaje = str(e) or e.__class__.__name__
+            if isinstance(e, PermissionError):
+                mensaje += " (revise que el archivo no esté abierto en Excel)"
+            return {"ok": False, "error": mensaje, "detalle": detalle}
+    envoltura.__name__ = funcion.__name__
+    envoltura.__doc__ = funcion.__doc__
+    return envoltura
+
+
+class DialogosNativos:
+    """Dialogos de archivo del sistema (ventana de pywebview)."""
+
+    def __init__(self):
+        self.ventana = None
+
+    def _tipo(self, nombre):
+        import webview
+        enum = getattr(webview, "FileDialog", None)
+        if enum is not None:
+            return getattr(enum, nombre)
+        return {"OPEN": webview.OPEN_DIALOG, "FOLDER": webview.FOLDER_DIALOG, "SAVE": webview.SAVE_DIALOG}[nombre]
+
+    def archivos(self, filtro, multiple):
+        r = self.ventana.create_file_dialog(self._tipo("OPEN"), allow_multiple=bool(multiple),
+                                            file_types=FILTROS.get(filtro, FILTROS["todos"]))
+        return list(r) if r else []
+
+    def carpeta(self):
+        r = self.ventana.create_file_dialog(self._tipo("FOLDER"))
+        return r[0] if r else ""
+
+    def guardar(self, nombre, filtro):
+        r = self.ventana.create_file_dialog(self._tipo("SAVE"), save_filename=nombre,
+                                            file_types=FILTROS.get(filtro, FILTROS["todos"]))
+        if not r:
+            return ""
+        return r if isinstance(r, str) else r[0]
+
+
+class Api:
+    def __init__(self, dialogos=None, ajustes=None):
+        self._ajustes = ajustes or Ajustes()
+        self._dialogos = dialogos or DialogosNativos()
+        self._sesion = None
+        self._proyecto = None
+        self._cerrojo = threading.RLock()
+
+    # ------------------------------------------------------------- selector
+    @seguro
+    def inicio(self):
+        return {"tema": self._ajustes.get("tema", "claro"),
+                "raiz": self._ajustes.get("raiz", carpeta_por_defecto()),
+                "modos": [{"clave": k, "titulo": v["titulo"], "subtitulo": v["subtitulo"]}
+                          for k, v in qp.MODOS.items()]}
+
+    @seguro
+    def set_tema(self, tema):
+        self._ajustes.set("tema", "oscuro" if tema == "oscuro" else "claro")
+
+    @seguro
+    def listar_proyectos(self, modo, raiz):
+        raiz = (raiz or "").strip() or carpeta_por_defecto()
+        self._ajustes.set("raiz", raiz)
+        out = []
+        for p in qp.Proyecto.listar(raiz, modo):
+            entradas = p.resumen_entradas()
+            out.append({"nombre": p.nombre, "ruta": p.ruta, "archivos": sum(entradas.values()),
+                        "fecha": datetime.fromtimestamp(p.ultima_modificacion()).strftime("%d/%m/%Y %H:%M"),
+                        "detalle": [[qp.MODOS[p.modo]["entradas"][t].split(" (")[0], n]
+                                    for t, n in entradas.items()]})
+        return out
+
+    @seguro
+    def crear_proyecto(self, modo, raiz, nombre):
+        raiz = (raiz or "").strip() or carpeta_por_defecto()
+        os.makedirs(raiz, exist_ok=True)
+        proyecto = qp.Proyecto.crear(raiz, nombre, modo)
+        self._ajustes.set("raiz", raiz)
+        return self._abrir(proyecto)
+
+    @seguro
+    def abrir_proyecto(self, ruta):
+        return self._abrir(qp.Proyecto(ruta))
+
+    def _abrir(self, proyecto):
+        with self._cerrojo:
+            self._proyecto = proyecto
+            if proyecto.modo == "mina":
+                from mina_sesion import Mina
+                self._sesion = Mina(proyecto, self._ajustes)
+            else:
+                from dd_sesion import Diamantina
+                self._sesion = Diamantina(proyecto, self._ajustes)
+        return {"modo": proyecto.modo, "nombre": proyecto.nombre, "ruta": proyecto.ruta,
+                "titulo": qp.MODOS[proyecto.modo]["titulo"]}
+
+    @seguro
+    def cerrar_proyecto(self):
+        with self._cerrojo:
+            self._sesion = self._proyecto = None
+
+    # ------------------------------------------------------------ sesion activa
+    @seguro
+    def llamar(self, metodo, args=None):
+        """Llama a un metodo publico de la sesion del modulo abierto."""
+        with self._cerrojo:
+            sesion = self._sesion
+            if sesion is None or metodo not in sesion.PUBLICOS:
+                raise ValueError(f"Operación no disponible: {metodo}")
+            return getattr(sesion, metodo)(*(args or []))
+
+    # -------------------------------------------------------------- sistema
+    @seguro
+    def dialogo_archivos(self, filtro="excel", multiple=False):
+        return self._dialogos.archivos(filtro, multiple)
+
+    @seguro
+    def dialogo_carpeta(self):
+        return self._dialogos.carpeta()
+
+    @seguro
+    def dialogo_guardar(self, nombre, filtro="excel"):
+        return self._dialogos.guardar(nombre, filtro)
+
+    @seguro
+    def abrir_ruta(self, ruta):
+        if ruta and os.path.exists(ruta):
+            wu.abrir_ruta(ruta)

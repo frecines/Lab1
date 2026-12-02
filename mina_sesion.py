@@ -1,0 +1,501 @@
+# -*- coding: utf-8 -*-
+"""
+Sesion del modulo Operacion mina (blastholes): importacion, procesamiento, tablas,
+graficos, control externo, ratio de insercion, informe Word y parametros de estandares.
+Es la logica que antes vivia dentro de la ventana Qt; no depende de ninguna interfaz.
+
+@author: frecines
+"""
+import functools
+import os
+from datetime import datetime
+
+import pandas as pd
+
+import qaqc_calc as calc
+import qaqc_config as cfg
+import qaqc_estandares as estandares
+import web_util as wu
+
+MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto",
+         "Setiembre", "Octubre", "Noviembre", "Diciembre"]
+TITULOS = {"blanco": "Blancos", "precedente": "Muestras precedentes vs blanco",
+           "duplicado": "Duplicados", "qq": "Q-Q Plot", "rd": "RD-Plot", "estandar": "Estándar",
+           "historico": "Histórico por mes - Blancos y Estándares", "rma": "RMA - Laboratorio externo",
+           "qq_rma": "Q-Q Plot laboratorio externo vs interno", "rd_rma": "RD-Plot laboratorio externo vs interno",
+           "cuss": "CuSS Certimin vs SGS"}
+
+
+def _plots():
+    import qaqc_plots
+    return qaqc_plots
+
+
+def _leer(lector, ruta, hoja):
+    try:
+        return lector(ruta)
+    except ValueError as e:
+        if "not found" in str(e) or "Worksheet" in str(e):
+            raise ValueError(f"El excel seleccionado debe tener la hoja '{hoja}'.") from e
+        raise
+
+
+class Mina:
+    PUBLICOS = ("estado", "cargar_archivo", "quitar_archivo", "procesar", "tablas", "graficos",
+                "guardar_graficos", "exportar_reporte", "procesar_externo", "externo",
+                "exportar_externo", "ratio", "informe_datos", "informe", "std_leer", "std_clave",
+                "std_importar", "std_guardar", "std_exportar", "std_historial", "abrir_resultados")
+
+    def __init__(self, proyecto, ajustes):
+        self.proyecto, self.ajustes = proyecto, ajustes
+        self.param = estandares.Parametros()
+        self.bd_ini = self.bd_sec = self.bd_cert = self.bd_rma = None
+        self.res = self.reporte_rma = None
+        self.archivos = {"BD_Leyes": "", "Reporte_QAQC": "", "Control_Externo": ""}
+        self.rango = ["", ""]
+        self.filtros = {"mallas": [], "reportes": []}
+        self.avisos = []
+        self.cargar_del_proyecto()
+
+    # ------------------------------------------------------------- proyecto
+    def _registrar(self, texto):
+        self.proyecto.registrar("Mina", texto)
+
+    def cargar_del_proyecto(self):
+        """Importa lo que ya esta en la carpeta del proyecto (el mas reciente de cada tipo)."""
+        for tipo, lector in (("BD_Leyes", self._leer_leyes), ("Reporte_QAQC", self._leer_reporte),
+                             ("Control_Externo", self._leer_externo)):
+            ruta = self.proyecto.archivo_reciente(tipo)
+            if ruta:
+                try:
+                    lector(ruta)
+                except Exception as e:  # noqa: BLE001 - un archivo malo no impide abrir el proyecto
+                    self.avisos.append(f"{os.path.basename(ruta)}: {e}")
+
+    def cargar_archivo(self, tipo, ruta):
+        """Copia el archivo al proyecto y lo lee."""
+        copia, accion = self.proyecto.importar(tipo, ruta)
+        lector = {"BD_Leyes": self._leer_leyes, "Reporte_QAQC": self._leer_reporte,
+                  "Control_Externo": self._leer_externo}[tipo]
+        lector(copia)
+        self._registrar(f"Archivo {accion}: {os.path.basename(copia)}")
+        return self.estado()
+
+    def quitar_archivo(self, tipo):
+        ruta = self.proyecto.archivo_reciente(tipo)
+        if ruta:
+            self.proyecto.quitar(tipo, os.path.basename(ruta))
+            self.archivos[tipo] = ""
+            if tipo == "BD_Leyes":
+                self.bd_ini = None
+            elif tipo == "Reporte_QAQC":
+                self.bd_sec = None
+            else:
+                self.bd_cert = self.bd_rma = self.reporte_rma = None
+        return self.estado()
+
+    # ------------------------------------------------------------ importacion
+    def _leer_leyes(self, ruta):
+        bd = _leer(calc.leer_bd_leyes, ruta, "General")
+        ids = pd.to_numeric(bd.get("SAMPLE_ID"), errors="coerce").dropna()
+        if ids.empty:
+            raise ValueError("La hoja 'General' no tiene la columna SAMPLE_ID con valores numericos.")
+        self.bd_ini = bd
+        self.archivos["BD_Leyes"] = os.path.basename(ruta)
+        self.rango = [str(int(ids.min())), str(int(ids.max()))]
+        self._actualizar_filtros()
+
+    def _leer_reporte(self, ruta):
+        self.bd_sec = _leer(calc.leer_reporte_qaqc, ruta, "LEYES SGS")
+        self.archivos["Reporte_QAQC"] = os.path.basename(ruta)
+        self._actualizar_filtros()
+
+    def _leer_externo(self, ruta):
+        self.bd_cert = calc.leer_reporte_externo(ruta)
+        self.archivos["Control_Externo"] = os.path.basename(ruta)
+        self.bd_rma = self.reporte_rma = None
+
+    def _actualizar_filtros(self):
+        if self.bd_ini is None or self.bd_sec is None:
+            self.filtros = {"mallas": [], "reportes": []}
+            return
+        ids = pd.to_numeric(self.bd_ini["SAMPLE_ID"], errors="coerce")
+        sec = self.bd_sec[pd.to_numeric(self.bd_sec["SAMPLE_ID"], errors="coerce").isin(ids)]
+        self.filtros = {"mallas": list(calc.opciones_filtro(sec, "Malla")),
+                        "reportes": list(calc.opciones_filtro(sec, "Scheme"))}
+
+    # ----------------------------------------------------------------- estado
+    def estado(self):
+        conteo = {}
+        estandares_lista = []
+        if self.res is not None:
+            conteo = {str(k): int(v) for k, v in self.res.conteo_controles().items()}
+            estandares_lista = [{"clave": c, "texto": f"{conf['codigo']} - {conf['titulo']} ({c})"}
+                                for c, conf in self.res.conf_std.items()]
+        return wu.limpiar({
+            "proyecto": self.proyecto.nombre, "archivos": self.archivos, "rango": self.rango,
+            "filtros": self.filtros, "procesado": self.res is not None,
+            "externo_cargado": self.bd_cert is not None, "externo_procesado": self.bd_rma is not None,
+            "muestras": 0 if self.res is None else len(self.res.bd_total), "conteo": conteo,
+            "estandares": estandares_lista, "avisos": self.avisos,
+            "actividad": self.proyecto.leer_actividad(60), "ruta_resultados": self.proyecto.resultados,
+            "listo": self.bd_ini is not None and self.bd_sec is not None})
+
+    # ------------------------------------------------------------- procesamiento
+    def procesar(self, vmin, vmax, malla=None, reporte=None):
+        if self.bd_ini is None or self.bd_sec is None:
+            raise ValueError("Cargue la BD de Leyes y el Reporte de Muestras QAQC.")
+        try:
+            vmin, vmax = int(vmin), int(vmax)
+        except (TypeError, ValueError):
+            raise ValueError("Ingrese el SAMPLE_ID minimo y maximo.") from None
+        if vmax <= vmin:
+            raise ValueError("Verifique que el valor maximo sea mayor al minimo.")
+        malla = malla if malla and not malla.startswith("(") else None
+        reporte = reporte if reporte and not reporte.startswith("(") else None
+        bd_total, avisos = calc.unir_bases(self.bd_ini, self.bd_sec, vmin, vmax, malla, reporte)
+        self.res = calc.ResultadosQAQC(bd_total, dict(self.param.estandares))
+        self.rango = [str(vmin), str(vmax)]
+        self.bd_rma = self.reporte_rma = None            # la union cambio: reprocesar el externo
+        self.avisos = list(avisos)
+        conteo = self.res.conteo_controles()
+        sin = [c for c in conteo.index if c not in calc.controles_conocidos(self.param.estandares)]
+        if sin:
+            self.avisos.append("Controles sin parametros (no se evaluan): " + ", ".join(map(str, sin)))
+        filtros = [f"rango {vmin} - {vmax}"] + ([f"malla {malla}"] if malla else []) + \
+                  ([f"reporte {reporte}"] if reporte else [])
+        self._registrar(f"Procesado ({', '.join(filtros)}): {len(bd_total)} muestras")
+        return self.estado()
+
+    def tablas(self):
+        if self.res is None:
+            return {}
+        r = self.res.reportes
+        colores = estandares.colores(self.param.estandares)
+        t = wu.a_tabla
+        return {"Blanco Fino": t(r["Blanco Fino"], 4, gris_primera=True),
+                "Blanco Grueso": t(r["Blanco Grueso"], 4, gris_primera=True),
+                "Duplicado": t(r["Duplicado"], 4, gris_primera=True),
+                "Estandares": t(r["Estandares"], 4, colores=colores, col_color=0),
+                "Estandares por Analito": t(r["Estandares por Analito"], 4, colores=colores, col_color=1),
+                "Errores estandares": t(calc.errores_estandares(self.res), 4, colores=colores, col_color=0),
+                "ErrorBlancoFino": t(r["ErrorBlancoFino"], 4), "ErrorBlancoGrueso": t(r["ErrorBlancoGrueso"], 4),
+                "ErrorDuplicadoCampo": t(r["ErrorDuplicadoCampo"], 4),
+                "ErrorRechazoGrueso": t(r["ErrorRechazoGrueso"], 4),
+                "ErrorDuplicadoPulpa": t(r["ErrorDuplicadoPulpa"], 4)}
+
+    # ----------------------------------------------------------------- graficos
+    def _lista_blanco(self, clave, meses=False, prefijo=""):
+        plots = _plots()
+        conf, df = cfg.BLANCOS[clave], self.res.blancos[clave]
+        sufijo = " Hist" if meses else ""
+        return [(f"{prefijo}{cfg.ETIQUETA[e]}", f"{conf['nombre']} {e}{sufijo}", (10, 6),
+                 functools.partial(plots.grafico_blanco, df=df, elemento=e, titulo=f"{conf['nombre']} {e}",
+                                   tasa_error=calc.tasa(df, f"{e}_ERR"), meses=meses))
+                for e in cfg.ELEMENTOS]
+
+    def _lista_precedente(self, clave):
+        plots = _plots()
+        nombre, df = cfg.BLANCOS[clave]["nombre"], self.res.blancos[clave]
+        graficos = []
+        for e in cfg.ELEMENTOS:
+            titulo = f"Muestra Precedente vs {nombre} {cfg.ETIQUETA[e]}"
+            graficos.append((cfg.ETIQUETA[e], titulo, (10, 6),
+                             functools.partial(plots.grafico_precedente, df=df, elemento=e, titulo=titulo)))
+        return graficos
+
+    def _lista_duplicado(self, clave):
+        plots = _plots()
+        conf, df = cfg.DUPLICADOS[clave], self.res.duplicados[clave]
+        return [(cfg.ETIQUETA[e], f"{conf['titulo']} {e}", (8, 8),
+                 functools.partial(plots.grafico_duplicado, df=df, elemento=e, conf=conf,
+                                   tasa_error=calc.tasa(df, f"{e}_ERR")))
+                for e in cfg.ELEMENTOS]
+
+    def _lista_qq_duplicado(self, clave):
+        plots = _plots()
+        df = self.res.duplicados[clave]
+        graficos = []
+        for e in cfg.ELEMENTOS:
+            et = cfg.ETIQUETA[e]
+            graficos.append((et, f"Q-Q Plot {e} {clave}", (8, 8), functools.partial(
+                plots.grafico_qq, x=df[f"{e}_O"], y=df[f"{e}_D"], titulo=f"Q-Q Plot {clave} {e}",
+                xlabel="Original", ylabel="Duplicado", nombre_x=f"{et} Orig", nombre_y=f"{et} Dup")))
+        return graficos
+
+    def _lista_rd_duplicado(self, clave):
+        plots = _plots()
+        df = self.res.duplicados[clave]
+        graficos = []
+        for e in cfg.ELEMENTOS:
+            et = cfg.ETIQUETA[e]
+            titulo = f"{clave} {et} RD-Plot"
+            graficos.append((et, titulo, (10, 8), functools.partial(
+                plots.grafico_rd, df=df, col_prom=f"{e}_PROM", col_rd=f"{e}_RD",
+                titulo=titulo, etiqueta=et, id_col="SAMPLE_ORIG")))
+        return graficos
+
+    def _lista_estandar(self, clave, meses=False, prefijo=""):
+        plots = _plots()
+        conf, df = self.res.conf_std[clave], self.res.estandares[clave]
+        sufijo = " Hist" if meses else ""
+        return [(f"{prefijo}{cfg.ETIQUETA[e]}", f"{conf['titulo']} {cfg.ETIQUETA[e]}{sufijo}", (10, 6),
+                 functools.partial(plots.grafico_estandar, df=df, elemento=e, conf=conf, meses=meses))
+                for e in ["CU", "AG", "AS", "MO", "ZN"]]
+
+    def _lista_historico(self, incluir_blancos=True):
+        graficos = []
+        if incluir_blancos:
+            for clave in cfg.BLANCOS:
+                graficos += self._lista_blanco(clave, meses=True, prefijo=f"{clave} ")
+        for clave, conf in self.res.conf_std.items():
+            graficos += self._lista_estandar(clave, meses=True, prefijo=f"{conf['codigo']} ")
+        return graficos
+
+    def _pares_externos(self):
+        for col_sgs, (_, etiqueta, unidad) in cfg.EXTERNO.items():
+            yield etiqueta, unidad, calc.pares_externo(self.bd_rma, col_sgs)
+
+    def _lista_rma(self):
+        plots = _plots()
+        graficos = []
+        for et, unidad, p in self._pares_externos():
+            dibujar = functools.partial(plots.grafico_rma, pares=p, etiqueta=et, unidad=unidad,
+                                        sesgo=calc.sesgo_rma(p["X"], p["Y"]))
+            graficos.append((et, f"{et.upper()} RMA PLOT", (9, 8), dibujar))
+        return graficos
+
+    def _lista_qq_rma(self):
+        plots = _plots()
+        graficos = []
+        for et, _, p in self._pares_externos():
+            dibujar = functools.partial(
+                plots.grafico_qq, x=p["X"], y=p["Y"], titulo=f"{et.upper()}% QQ-Plot",
+                xlabel="SGS Toromocho", ylabel="Certimin", nombre_x=f"{et} SGS",
+                nombre_y=f"{et} Cert", etiqueta=f"{et.upper()} Q-Q Plot")
+            graficos.append((et, f"Q-Q Plot {et.upper()} RMA", (8, 8), dibujar))
+        return graficos
+
+    def _lista_rd_rma(self):
+        plots = _plots()
+        graficos = []
+        for et, _, p in self._pares_externos():
+            titulo = f"RMA {et} RD-Plot"
+            dibujar = functools.partial(plots.grafico_rd, df=p, col_prom="PROM", col_rd="RD",
+                                        titulo=titulo, etiqueta=et)
+            graficos.append((et, titulo, (10, 8), dibujar))
+        return graficos
+
+    def _lista_cuss(self):
+        plots = _plots()
+        return [("CuCi vs CuSS", "LinePlot CUSS CUCI", (12, 8),
+                 functools.partial(plots.grafico_cuss, bd_rma=self.bd_rma, incluir_cuci=True)),
+                ("CuSS Cert vs SGS", "LinePlot CUSS SGS vs CERT", (12, 8),
+                 functools.partial(plots.grafico_cuss, bd_rma=self.bd_rma, incluir_cuci=False))]
+
+    def _avisos_referenciales(self, claves):
+        ref = [f"{self.res.conf_std[c]['codigo']} {cfg.ETIQUETA[e]} (CV {cv:.2f}%, {cat})"
+               for c in claves for e, cv, cat in estandares.elementos_referenciales(self.res.conf_std[c])]
+        return [f"Valores referenciales (CV del BV > {cfg.UMBRAL_CV_ESTANDAR}%): " + ", ".join(ref)] if ref else []
+
+    def _lista(self, grupo, clave):
+        if grupo in ("rma", "qq_rma", "rd_rma", "cuss"):
+            if self.bd_rma is None:
+                raise ValueError("Procese primero el control externo.")
+            return getattr(self, "_lista_" + grupo)()
+        if self.res is None:
+            raise ValueError("Primero procese los datos en Importación.")
+        if grupo == "blanco":
+            return self._lista_blanco(clave)
+        if grupo == "precedente":
+            return self._lista_precedente(clave)
+        if grupo == "duplicado":
+            return self._lista_duplicado(clave)
+        if grupo == "qq":
+            return self._lista_qq_duplicado(clave)
+        if grupo == "rd":
+            return self._lista_rd_duplicado(clave)
+        if grupo == "estandar":
+            if not clave:
+                raise ValueError("No hay estandares con muestras en el rango procesado.")
+            return self._lista_estandar(clave)
+        if grupo == "historico":
+            return self._lista_historico()
+        raise ValueError(f"Grafico desconocido: {grupo}")
+
+    def graficos(self, grupo, clave=None):
+        """Todos los graficos de un boton (una pestana por elemento), listos para mostrar."""
+        lista = self._lista(grupo, clave)
+        avisos = []
+        if grupo == "estandar":
+            avisos = self._avisos_referenciales([clave])
+        elif grupo == "historico":
+            avisos = self._avisos_referenciales(list(self.res.conf_std))
+        titulo = TITULOS.get(grupo, grupo)
+        if clave and grupo in ("blanco", "precedente", "duplicado", "qq", "rd"):
+            base = cfg.BLANCOS if grupo in ("blanco", "precedente") else cfg.DUPLICADOS
+            titulo = f"{titulo} - {base[clave]['nombre']}"
+        elif grupo == "estandar":
+            titulo = self.res.conf_std[clave]["titulo"]
+        return {"titulo": titulo, "avisos": avisos,
+                "graficos": [dict(nombre=pestana, archivo=archivo, **wu.figura_web(dib, tam))
+                             for pestana, archivo, tam, dib in lista]}
+
+    def guardar_graficos(self, grupo, clave=None):
+        lista = self._lista(grupo, clave)
+        carpeta = self.proyecto.carpeta("Resultados", "Graficos")
+        rutas = [wu.guardar_png(dib, tam, os.path.join(carpeta, f"{archivo}.png"))
+                 for _, archivo, tam, dib in lista]
+        self._registrar(f"{len(rutas)} graficos guardados en {carpeta}")
+        return {"carpeta": carpeta, "cantidad": len(rutas)}
+
+    # ------------------------------------------------------------------ reportes
+    def exportar_reporte(self):
+        if self.res is None:
+            raise ValueError("Primero procese los datos.")
+        ruta = os.path.join(self.proyecto.resultados, "Reporte_QAQC.xlsx")
+        calc.exportar_excel(self.res.reportes, ruta)
+        self._registrar(f"Reporte exportado: {ruta}")
+        return {"ruta": ruta}
+
+    def procesar_externo(self):
+        if self.res is None:
+            raise ValueError("Primero procese los datos en Importación.")
+        if self.bd_cert is None:
+            raise ValueError("Cargue el reporte del laboratorio externo.")
+        vmin, vmax = int(self.rango[0]), int(self.rango[1])
+        self.bd_rma = calc.procesar_externo(self.bd_cert, self.res.bd_total, vmin, vmax)
+        self.reporte_rma = calc.reporte_externo(self.bd_rma)
+        self._registrar(f"Control externo procesado: {len(self.bd_rma)} muestras")
+        return self.estado()
+
+    def externo(self):
+        if self.reporte_rma is None:
+            return None
+        return wu.a_tabla(self.reporte_rma, 4, gris_primera=True)
+
+    def exportar_externo(self):
+        if self.reporte_rma is None:
+            raise ValueError("Procese primero el control externo.")
+        ruta = os.path.join(self.proyecto.resultados, "Reporte_QAQC_Ext.xlsx")
+        calc.exportar_excel({"RMA SGS-CERT": self.reporte_rma}, ruta)
+        self._registrar(f"Reporte de control externo exportado: {ruta}")
+        return {"ruta": ruta}
+
+    def ratio(self, anio, mes):
+        if self.res is None:
+            raise ValueError("Primero procese los datos en Importación.")
+        if not str(anio).strip() or not str(mes).strip():
+            raise ValueError("Ingrese el Año y el Mes.")
+        n_externo = int(self.bd_rma["CU"].count()) if self.bd_rma is not None else 0
+        df = calc.ratio_insercion(self.res.bd_total, n_externo, str(anio).strip(), str(mes).strip())
+        t = wu.a_tabla(df, 2, semaforo=False)
+        t["negrita_filas"] = [i for i in range(len(df)) if i < 2 or i == len(df) - 1]
+        t["aviso"] = "" if self.bd_rma is not None else \
+            "Ratio de inserción sin control externo (no se procesó la pestaña Control externo)."
+        return t
+
+    # ------------------------------------------------------------------- informe
+    def informe_datos(self):
+        import qaqc_informe
+        if self.res is None:
+            raise ValueError("Primero procese los datos.")
+        desde, hasta = qaqc_informe.fechas_periodo(self.res.bd_total)
+        fin = datetime.strptime(hasta, "%d.%m.%Y")
+        g = self.ajustes.get
+        return {"para": g("informe_para", ""), "de": g("informe_de", "Equipo Geología Mina"),
+                "fecha": datetime.now().strftime("%d/%m/%Y"), "mes": MESES[fin.month - 1],
+                "anio": str(fin.year), "periodo_desde": desde, "periodo_hasta": hasta,
+                "anexo": bool(g("informe_anexo", True)), "acumulado": bool(g("informe_acumulado", True)),
+                "externo": self.bd_rma is not None}
+
+    def informe(self, datos):
+        import qaqc_informe
+        if self.res is None:
+            raise ValueError("Primero procese los datos.")
+        datos = {k: (v.strip() if isinstance(v, str) else v) for k, v in dict(datos).items()}
+        for clave, nombre in (("informe_para", "para"), ("informe_de", "de"),
+                              ("informe_anexo", "anexo"), ("informe_acumulado", "acumulado")):
+            self.ajustes.set(clave, datos.get(nombre))
+        n_externo = int(self.bd_rma["CU"].count()) if self.bd_rma is not None else 0
+        datos.update(res=self.res, reporte_rma=self.reporte_rma if self.bd_rma is not None else None,
+                     ratio=calc.ratio_insercion(self.res.bd_total, n_externo, datos["anio"], datos["mes"].upper()),
+                     colores=estandares.colores(self.param.estandares))
+        anexo = []
+        if datos.get("anexo"):
+            anexo = [("Duplicado de Campo", self._lista_duplicado("DC")),
+                     ("Duplicado Grueso o de Rechazo", self._lista_duplicado("RG")),
+                     ("Duplicado de Pulpa", self._lista_duplicado("DP")),
+                     ("Blanco Grueso", self._lista_precedente("BG") + self._lista_blanco("BG")),
+                     ("Blanco Fino", self._lista_precedente("BF") + self._lista_blanco("BF")),
+                     ("Materiales de Referencia (Estándares)",
+                      [g for c in self.res.conf_std for g in self._lista_estandar(c)])]
+            if self.bd_rma is not None:
+                anexo += [("Control Externo", self._lista_rma() + self._lista_qq_rma() + self._lista_rd_rma()),
+                          ("Cu soluble en ácido sulfúrico (CuSS), Cu soluble en ácido cítrico (CuCi)",
+                           self._lista_cuss())]
+        acumulado = self._lista_historico(incluir_blancos=False) if datos.get("acumulado") else []
+        nombre = f"Informe_de_Control_de_Calidad_{datos['mes']}{datos['anio']}.docx".replace(" ", "_")
+        ruta = os.path.join(self.proyecto.resultados, nombre)
+        qaqc_informe.generar(ruta, datos, anexo, acumulado)
+        self._registrar(f"Informe generado: {ruta}")
+        return {"ruta": ruta, "avisos": self._avisos_referenciales(list(self.res.conf_std))}
+
+    def abrir_resultados(self):
+        wu.abrir_ruta(self.proyecto.resultados)
+
+    # ------------------------------------------------------------------ estandares
+    def std_leer(self):
+        p = self.param
+        return wu.limpiar({
+            "ruta": p.ruta, "actualizado": p.actualizado, "aviso": p.aviso,
+            "elementos": [{"clave": e, "analito": cfg.ANALITO[e]} for e in cfg.ELEMENTOS_STD],
+            "estandares": {c: {"codigo": v["codigo"], "titulo": v["titulo"],
+                               **{k: v.get(k, {}) for k in ("BV", "CV", "MH", "DE")}}
+                           for c, v in p.estandares.items()}})
+
+    def std_clave(self, clave):
+        return self.param.clave_correcta(str(clave))
+
+    def _normalizar_std(self, trabajo):
+        out = {}
+        for c, v in trabajo.items():
+            out[c] = dict(codigo=str(v.get("codigo") or c).strip(), titulo=str(v.get("titulo") or f"Estandar {c}").strip(),
+                          **{k: {e: float(x) for e, x in (v.get(k) or {}).items() if x not in (None, "")}
+                             for k in ("BV", "CV", "MH", "DE")})
+        return out
+
+    def std_importar(self, ruta, trabajo):
+        actuales = self._normalizar_std(trabajo)
+        nuevos = estandares.leer_excel(ruta, actuales)
+        resultado = dict(actuales)
+        resultado.update(nuevos)
+        cambios = estandares.diferencias(actuales, resultado)
+        return wu.limpiar({"nuevos": {c: {"codigo": v["codigo"], "titulo": v["titulo"],
+                                          **{k: v.get(k, {}) for k in ("BV", "CV", "MH", "DE")}}
+                                      for c, v in resultado.items()},
+                           "cambios": [list(c) for c in cambios], "leidos": list(nuevos)})
+
+    def std_guardar(self, trabajo, clave, clave_nueva=None):
+        """Guarda los estandares (exige la contrasena vigente) y recalcula si hay resultados."""
+        if not self.param.clave_correcta(str(clave)):
+            raise ValueError("Contraseña incorrecta.")
+        trabajo = self._normalizar_std(trabajo)
+        estandares.validar(trabajo)
+        nueva = None
+        if clave_nueva:
+            if len(clave_nueva) < 4:
+                raise ValueError("La contraseña nueva debe tener al menos 4 caracteres.")
+            nueva = estandares.hash_clave(clave_nueva)
+        cambios = self.param.guardar(trabajo, nueva)
+        self._registrar(f"Estandares guardados ({len(cambios)} cambios)")
+        return {"cambios": len(cambios), "actualizado": self.param.actualizado}
+
+    def std_exportar(self, ruta, trabajo=None):
+        estandares.exportar_excel(self._normalizar_std(trabajo) if trabajo else self.param.estandares, ruta)
+        return {"ruta": ruta}
+
+    def std_historial(self):
+        if not os.path.exists(self.param.ruta_historial):
+            raise ValueError("Todavía no hay cambios registrados.")
+        wu.abrir_ruta(self.param.ruta_historial)

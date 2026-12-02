@@ -1,8 +1,12 @@
 # Módulo QAQC
 
-Aplicación de escritorio (PyQt5) que genera gráficos y reportes QAQC (blancos,
-duplicados, estándares, control externo y ratio de inserción) a partir de la
-BD de leyes y del reporte de muestras QAQC.
+Aplicación de escritorio para el control de calidad (QAQC) de muestras, con dos módulos:
+**Operación mina** (blastholes: blancos, duplicados, estándares, control externo, ratio de
+inserción e informe Word) y **Perforación diamantina** (campañas de sondajes).
+
+La interfaz es web (HTML/CSS/JS) dentro de una ventana nativa con **pywebview** (usa
+Microsoft Edge WebView2, que ya viene con Windows 10/11); los cálculos y gráficos los hace
+Python (pandas + matplotlib).
 
 ## Pantalla de inicio y proyectos
 
@@ -38,14 +42,13 @@ python qaqc.py
 ```
 
 1. **Importación**: seleccionar la BD de Leyes (hoja `General`) y el Reporte de
-   Muestras QAQC (hoja `LEYES SGS`), revisar el rango de `SAMPLE_ID` y los filtros
-   de Malla / Reporte y presionar **Procesar Datos**. Con eso se llenan los cuadros de
-   todas las pestañas. **Exportar Reporte Excel** genera `Reporte_QAQC.xlsx`.
-2. En cada pestaña, cada botón abre **una ventana con una pestaña por elemento**
-   (zoom, desplazamiento y guardado desde la barra de herramientas; al pasar el mouse
-   sobre un punto se muestra su `SAMPLE_ID`).
-3. Los PNG (300 dpi) y los Excel se guardan en la **carpeta de salida**
-   (por defecto `Resultados_QAQC`, junto a la BD de Leyes). Guardar los PNG es opcional.
+   Muestras QAQC (hoja `LEYES SGS`) —se copian al proyecto—, revisar el rango de
+   `SAMPLE_ID` y los filtros de Malla / Reporte y presionar **Procesar datos**.
+2. Las pantallas Blancos, Duplicados, Estándares, Control externo y Ratio de inserción
+   muestran las tablas; cada botón de gráficos abre **un visor con una pestaña por
+   elemento** (al pasar el mouse sobre un punto se muestra su `SAMPLE_ID`) y permite
+   **Guardar PNG (300 dpi)** en `Resultados/Graficos`.
+3. *Informe y exportar*: `Reporte_QAQC.xlsx` y el informe Word, en `Resultados/`.
 
 ## Parámetros de estándares (sin modificar el código)
 
@@ -123,37 +126,40 @@ Umbrales en `qaqc_config.py` (`UMBRAL_CV_ESTANDAR`, `UMBRAL_CV_INDICATIVO`).
    cd C:\ruta\a\ModuloQAQC
    pip install -r requirements.txt
    ```
-2. Abrir `qaqc.py` en Spyder. Todos los `.py`, `qaqcbs.ui` y `ui_qaqcbs.py` deben estar
-   en la misma carpeta.
+   (`pywebview` instala también `pythonnet` en Windows; si faltara WebView2:
+   https://developer.microsoft.com/microsoft-edge/webview2/ )
+2. Abrir `qaqc.py` en Spyder. Todos los `.py` y la carpeta `web` deben estar juntos.
 3. **Ejecutar > Configuración por archivo** (Ctrl+F6) → marcar
-   **"Ejecutar en una terminal del sistema externa"** → Aceptar. Las aplicaciones PyQt
-   ejecutadas dentro de la consola IPython de Spyder suelen colgarse o cerrar el kernel
-   en la segunda ejecución; en una terminal externa se comportan como el `.exe`.
-   (Alternativa: ejecutar en la consola y usar *Consolas > Reiniciar kernel* antes de cada
-   ejecución.)
-4. **F5** para ejecutar. Probar: BD Leyes → Reporte QAQC → Procesar Datos → gráficos de
-   cada pestaña → *Parámetros de estándares* → *Generar Informe Word*.
-5. Opcional, pruebas automáticas (en Anaconda Prompt): `pip install pytest` y
-   `python -m pytest tests`.
+   **"Ejecutar en una terminal del sistema externa"** → Aceptar. La ventana de pywebview
+   abre su propio bucle de eventos y dentro de la consola IPython de Spyder suele
+   colgarse en la segunda ejecución.
+4. **F5**. Para ver los errores de la interfaz (consola del navegador) ejecutar con la
+   variable `QAQC_DEBUG=1` (clic derecho → *Inspeccionar*).
+5. Opcional, pruebas automáticas: `pip install pytest` y `python -m pytest tests`
+   (con `QAQC_DD_DATOS=<carpeta datos>` también las de datos reales de diamantina).
 
-Al ejecutar desde Spyder, `estandares.json` y `historial_estandares.csv` se crean en la
-carpeta del código; el `.exe` usa los de su propia carpeta (se pueden copiar).
+Los estándares de mina (`estandares.json`, `historial_estandares.csv`) se crean junto al
+código; el `.exe` usa los de su propia carpeta. Las preferencias (carpeta de proyectos,
+tema) se guardan en `%APPDATA%\ModuloQAQC\ajustes.json`.
 
 ## Ejecutable (PyInstaller)
 
-Desde *Anaconda Prompt* (con el mismo entorno de Spyder), en la carpeta de los archivos,
-ejecutar **`build_exe.bat`**: instala dependencias, recompila la interfaz y ejecuta
-`pyinstaller qaqc.spec`. Resultado: **`dist\Modulo QAQC.exe`** con el icono `Grid.ico`.
+Desde *Anaconda Prompt* (mismo entorno de Spyder), en la carpeta de los archivos:
+**`build_exe.bat`** (instala dependencias y ejecuta `pyinstaller qaqc.spec`), o:
 
-- `qaqc.spec` reemplaza al spec anterior (mismo nombre, icono y modo de un solo archivo).
-  Con `UN_SOLO_ARCHIVO = False` se genera una carpeta `dist\Modulo QAQC\` que abre más
-  rápido (no descomprime ~100 MB en cada inicio); en ese caso se distribuye la carpeta.
-- UPX está desactivado: comprimir las DLL de Qt con UPX suele dañarlas y provoca falsos
-  positivos de antivirus.
-- Si se modifica `qaqcbs.ui` en Qt Designer, `build_exe.bat` regenera `ui_qaqcbs.py`
-  (o manualmente: `python -m PyQt5.uic.pyuic qaqcbs.ui -o ui_qaqcbs.py`).
-- Los errores técnicos (el .exe no tiene consola) se guardan en
-  `%USERPROFILE%\QAQC_errores.log`.
+```
+pip install pyinstaller
+pyinstaller qaqc.spec --noconfirm --clean
+```
+
+Resultado: **`dist\Modulo QAQC.exe`** con el icono `Grid.ico`.
+
+- `qaqc.spec` incluye la carpeta `web` y excluye Qt/GTK (ya no se usan). Con
+  `UN_SOLO_ARCHIVO = False` se genera la carpeta `dist\Modulo QAQC\`, que abre más rápido.
+- UPX está desactivado (falsos positivos de antivirus).
+- El equipo donde se ejecute necesita **Microsoft Edge WebView2 Runtime** (preinstalado en
+  Windows 11 y en Windows 10 actualizado).
+- Los errores técnicos (el .exe no tiene consola) se guardan en `%USERPROFILE%\QAQC_errores.log`.
 
 ### Optimizaciones para el ejecutable
 
@@ -173,21 +179,26 @@ debe compilarse en Windows.
 
 | Archivo | Contenido |
 |---|---|
-| `qaqc.py` | Interfaz (punto de entrada) |
-| `qaqcbs.ui` | Diseño de la ventana (Qt Designer) |
-| `qaqc_calc.py` | Lectura, unión, cálculos y reportes (sin Qt, se puede usar desde scripts) |
-| `qaqc_plots.py` | Una función por tipo de gráfico |
-| `qaqc_config.py` | Parámetros fijos: límites de detección, pendientes, umbrales de clasificación y fecha límite |
-| `qaqc_estandares.py` | Parámetros de estándares (`estandares.json`), importación/exportación Excel e historial |
-| `qaqc_dialogo_estandares.py` | Ventana *Parámetros de estándares* |
+| `qaqc.py` | Punto de entrada: ventana pywebview, licencia (`FECHA_LIMITE`) |
+| `web/` | Interfaz: `index.html`, `app.css`, `nucleo.js` (componentes), `inicio.js` (módulo y proyecto), `mina.js`, `diamantina.js` |
+| `app_api.py` | API que llama la interfaz: proyectos, diálogos de archivo y sesión del módulo abierto |
+| `web_util.py` | DataFrame → tabla JSON, figura matplotlib → PNG con puntos para tooltips |
+| `qaqc_proyecto.py` | Carpeta de proyecto (`Entradas/`, `Parametros/`, `Bitacora/`, `Resultados/`, `actividad.log`) |
+| `mina_sesion.py` | Módulo mina: importación, procesamiento, gráficos, control externo, informe |
+| `qaqc_calc.py` | Lectura, unión, cálculos y reportes de mina (sin interfaz, se puede usar desde scripts) |
+| `qaqc_plots.py` | Gráficos de mina (una función por tipo) |
+| `qaqc_config.py` | Parámetros fijos de mina: límites de detección, umbrales y fecha límite |
+| `qaqc_estandares.py` | Estándares de mina (`estandares.json`), importación/exportación Excel e historial |
 | `qaqc_informe.py` | Informe mensual en Word (python-docx) |
+| `dd_sesion.py`, `dd_estado.py` | Módulo diamantina: lo que usa cada pantalla / carga del proyecto |
+| `dd_params.py`, `dd_leyes.py`, `dd_calc.py`, `dd_densidad.py`, `dd_roundrobin.py` | Motor de diamantina (parámetros, CSV del laboratorio, cálculos, densidad, Round Robin) |
+| `dd_plots.py`, `dd_export.py` | Gráficos y exportación (Excel/PNG) de diamantina |
 | `Grid.ico` | Icono del ejecutable |
-| `ui_qaqcbs.py` | Interfaz compilada desde `qaqcbs.ui` (generada, no editar) |
 | `qaqc.spec`, `build_exe.bat` | Compilación con PyInstaller |
-| `tests/` | Pruebas con datos sintéticos (`python -m pytest tests`) |
+| `tests/` | Pruebas: `test_qaqc.py` (mina), `test_diamantina.py` (motor), `test_web_api.py` (API); `servidor_dev.py` sirve la interfaz en un navegador para pruebas |
 
-Los estándares se actualizan desde la aplicación (ver arriba); los límites de detección y
-umbrales, en `qaqc_config.py`.
+Los estándares de mina se actualizan desde la aplicación (ver arriba); los límites de
+detección y umbrales, en `qaqc_config.py`.
 
 ## Cambios respecto a la versión anterior
 

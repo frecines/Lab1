@@ -1,0 +1,148 @@
+# -*- coding: utf-8 -*-
+"""API de la interfaz web (sin ventana): proyectos, modulo mina con datos sinteticos y
+modulo diamantino (con los datos reales si QAQC_DD_DATOS apunta a ellos)."""
+import os
+import shutil
+import sys
+
+import pandas as pd
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import matplotlib  # noqa: E402
+
+matplotlib.use("Agg")
+
+import qaqc_proyecto as qp  # noqa: E402
+from app_api import Ajustes, Api  # noqa: E402
+from servidor_dev import DialogosPrueba  # noqa: E402
+from test_qaqc import datos_sinteticos  # noqa: E402
+
+DATOS = os.environ.get("QAQC_DD_DATOS")
+
+
+@pytest.fixture()
+def api(tmp_path):
+    return Api(DialogosPrueba(), Ajustes(str(tmp_path / "ajustes.json")))
+
+
+def ok(r):
+    assert r["ok"], r.get("error")
+    return r["datos"]
+
+
+def test_proyecto_importa_y_limpia(tmp_path):
+    p = qp.Proyecto.crear(str(tmp_path), "Campaña 1", "mina")
+    origen = tmp_path / "BD leyes#U00a0.xlsx"
+    origen.write_bytes(b"x")
+    destino, accion = p.importar("BD_Leyes", str(origen))
+    assert accion == "copiado" and os.path.basename(destino) == "BD leyes.xlsx"
+    assert origen.exists()
+    with pytest.raises(qp.ErrorProyecto):
+        qp.Proyecto.crear(str(tmp_path), "Campaña 1", "mina")
+
+
+def test_selector_y_errores(api, tmp_path):
+    assert {m["clave"] for m in ok(api.inicio())["modos"]} == {"mina", "diamantina"}
+    r = api.crear_proyecto("mina", str(tmp_path), "  ")
+    assert not r["ok"] and "nombre" in r["error"].lower()
+    info = ok(api.crear_proyecto("diamantina", str(tmp_path), "D1"))
+    assert info["modo"] == "diamantina"
+    assert [p["nombre"] for p in ok(api.listar_proyectos("diamantina", str(tmp_path)))] == ["D1"]
+    assert ok(api.listar_proyectos("mina", str(tmp_path))) == []
+    assert not api.llamar("__init__", [])["ok"]            # solo metodos publicos de la sesion
+    ok(api.cerrar_proyecto())
+    assert not api.llamar("estado", [])["ok"]
+
+
+def test_mina_flujo(api, tmp_path):
+    leyes, sec = datos_sinteticos()
+    f_leyes, f_sec = tmp_path / "bd.xlsx", tmp_path / "rep.xlsx"
+    with pd.ExcelWriter(f_leyes) as w:
+        leyes.to_excel(w, sheet_name="General", index=False)
+    with pd.ExcelWriter(f_sec) as w:
+        sec.to_excel(w, sheet_name="LEYES SGS", index=False, startrow=1)
+    ok(api.crear_proyecto("mina", str(tmp_path / "proy"), "M1"))
+    ok(api.llamar("cargar_archivo", ["BD_Leyes", str(f_leyes)]))
+    e = ok(api.llamar("cargar_archivo", ["Reporte_QAQC", str(f_sec)]))
+    assert e["listo"] and e["rango"] == ["1000", "1399"] and e["filtros"]["mallas"]
+    e = ok(api.llamar("procesar", ["1000", "1399", "(Todas)", "(Todos)"]))
+    assert e["procesado"] and e["muestras"] == 400 and e["estandares"]
+    t = ok(api.llamar("tablas", []))
+    assert t["Duplicado"]["filas"] and "Estandares" in t
+    g = ok(api.llamar("graficos", ["duplicado", "DC"]))
+    assert len(g["graficos"]) == 6 and g["graficos"][0]["png"].startswith("data:image/png")
+    assert g["graficos"][0]["puntos"]["x"], "los tooltips deben traer puntos"
+    g = ok(api.llamar("graficos", ["estandar", e["estandares"][0]["clave"]]))
+    assert g["graficos"]
+    ok(api.llamar("graficos", ["historico"]))
+    assert ok(api.llamar("exportar_reporte", []))["ruta"].endswith("Reporte_QAQC.xlsx")
+    r = ok(api.llamar("ratio", ["2024", "Enero"]))
+    assert r["filas"]
+    assert not api.llamar("graficos", ["rma"])["ok"]        # sin control externo
+    assert ok(api.llamar("guardar_graficos", ["blanco", "BF"]))["cantidad"] == 6
+    d = ok(api.llamar("informe_datos", []))
+    d.update(para="Jefe", anexo=False, acumulado=False)
+    ruta = ok(api.llamar("informe", [d]))["ruta"]
+    assert os.path.getsize(ruta) > 10000
+    # el proyecto se reabre con los archivos ya cargados
+    ok(api.cerrar_proyecto())
+    ok(api.abrir_proyecto(str(tmp_path / "proy" / "M1")))
+    assert ok(api.llamar("estado", []))["listo"]
+
+
+def test_mina_estandares_protegidos(api, tmp_path):
+    ok(api.crear_proyecto("mina", str(tmp_path), "M2"))
+    s = ok(api.llamar("std_leer", []))
+    assert s["estandares"] and not ok(api.llamar("std_clave", ["mala"]))
+    assert ok(api.llamar("std_clave", ["qaqc"]))
+    r = api.llamar("std_guardar", [s["estandares"], "mala"])
+    assert not r["ok"] and "ontrase" in r["error"]
+
+
+@pytest.mark.skipif(not DATOS, reason="QAQC_DD_DATOS no definido")
+def test_diamantina_flujo(api, tmp_path):
+    ok(api.crear_proyecto("diamantina", str(tmp_path), "D2"))
+    j = lambda *a: os.path.join(DATOS, *a)  # noqa: E731
+    leyes = sorted(os.path.join(DATOS, "leyes_todas", n) for n in os.listdir(j("leyes_todas")))
+    shutil.copy(j("parametros.json"), api._proyecto.ruta_parametros())      # alcance del informe: batches 19-44
+    ok(api.llamar("agregar", ["Batch", [j("BATCH.xlsx")]]))
+    ok(api.llamar("agregar", ["Leyes", leyes]))
+    ok(api.llamar("agregar", ["Densidad", [j("BD_KPDI_MUESTRAS_DENSIDAD.xlsx"), j("d783aba7-Dominios_de_Alteracion_MCP_2021.xlsx"),
+                                            j("7d7f5177-Dominios_Litologicos_Toromocho_2021.xlsx")]]))
+    ok(api.llamar("agregar", ["RoundRobin", [j("ALL_DATA_ROUND_ROBIN.xlsx")]]))
+    e = ok(api.llamar("estado", []))
+    assert e["con_datos"] and e["muestras"] == 4676 and e["con_densidad"] and e["con_rr"]
+    r = ok(api.llamar("resultados", [True]))
+    assert set(r["orden"]) == {"T1_Batches", "T2_RatioInsercion", "T3_Precision", "T4_Exactitud",
+                               "T5_Contaminacion", "T6_LD_LPD"}
+    assert len(r["manual"]) == len(r["tablas"]["T4_Exactitud"]["filas"])
+    d = ok(api.llamar("datos", ["Todos", "Todos", "", False]))
+    assert d["total"] == 4676 and d["filas"]
+    g = ok(api.llamar("grafico", ["Duplicados", 0, "Cu", True]))
+    assert not g["vacio"] and g["puntos"]["x"]
+    assert not ok(api.llamar("grafico", ["Blancos", 0, "Cu", False]))["vacio"]
+    assert not ok(api.llamar("grafico", ["LPD", 0, "Cu", True]))["vacio"]
+    dn = ok(api.llamar("densidad", ["Alteración", 2]))
+    assert not dn["vacio"] and "322 muestras" in dn["info"]
+    rr = ok(api.llamar("rr", [None, "Cu"]))
+    assert not rr["vacio"] and rr["sugerencia"]["filas"]
+    ok(api.llamar("rr_aplicar", []))
+    # ajuste rapido exige justificacion y deja bitacora
+    cod = d["filas"][0][4]
+    assert not api.llamar("ajuste_rapido", [cod, "Omitir", "", "", ""])["ok"]
+    ok(api.llamar("ajuste_rapido", [cod, "Omitir", "", "", "prueba"]))
+    assert ok(api.llamar("bitacora", []))["filas"][-1][0] == cod
+    ok(api.llamar("quitar_ajustes", [cod]))
+    # parametros: formulario -> validacion -> guardado
+    p = ok(api.llamar("parametros", []))["p"]
+    form = {k: p[k] for k in ("LD", "MAX", "LPD", "BV", "DUP", "FC_BLANCO", "FACTOR_MIN", "FACTOR_MAX", "batch_desde",
+                              "batch_hasta", "control_externo", "METODO", "METODO_SOBRELIMITE", "DENS",
+                              "COLUMNAS_BATCH", "TIPOS")}
+    assert ok(api.llamar("parametros_cambios", [form])) == []
+    form["LPD"] = dict(form["LPD"], Cu="abc")
+    assert "no es un número" in api.llamar("parametros_cambios", [form])["error"]
+    x = ok(api.llamar("exportar", [True, ["Duplicados"], "Con cambios"]))
+    assert any(a.endswith(".xlsx") for a in x["archivos"]) and sum(a.endswith(".png") for a in x["archivos"]) == 15

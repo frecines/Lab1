@@ -1,0 +1,292 @@
+"use strict";
+/* Modulo Perforacion diamantina. */
+const DD = { info: null, graf: { cat: "Duplicados", tipo: 0, elem: "Cu", ver: true }, dens: { grupo: "Alteración", it: 2 }, rr: { std: null, elem: "Cu" }, datos: { batch: "Todos", tipo: "Todos", buscar: "", solo: false } };
+const DD_CATS = { Duplicados: ["Duplicado de Campo", "Duplicado Grueso (Rechazo)", "Duplicado de Pulpa"], Blancos: ["Blanco Fino", "Blanco Grueso"], Estándares: ["STD Bajo", "STD Medio", "STD Alto"], LPD: [] };
+const DD_ELEM = ["Cu", "Ag", "Mo", "As", "Zn"];
+
+function iniciarDiamantina(info) {
+  DD.info = info;
+  return montarModulo({
+    marca: "Perforación diamantina", sub: "Campañas de sondajes", nombreProyecto: info.nombre,
+    paginas: [
+      { nombre: "Proyecto", render: ddProyecto }, { nombre: "Entradas", render: ddEntradas },
+      { nombre: "Parámetros", render: ddParametros }, { nombre: "Datos", render: ddDatos },
+      { nombre: "Ajustes", render: ddAjustes }, { nombre: "Resultados", render: ddResultados },
+      { nombre: "Gráficos", render: ddGraficos }, { nombre: "Densidad", render: ddDensidad },
+      { nombre: "Round Robin", render: ddRoundRobin }, { nombre: "Exportar", render: ddExportar }],
+  });
+}
+async function ddRecargar(mensaje) {
+  const r = await hacer("Leyendo el proyecto…", () => llamar("recargar"));
+  if (r) aviso(mensaje || (r.con_datos ? `Proyecto cargado: ${r.muestras} muestras evaluadas.` : "Faltan entradas: " + r.faltantes.join(", ") + "."), r.con_datos ? "ok" : "");
+  return r;
+}
+
+/* ------------------------------------------------------------ proyecto */
+async function ddProyecto(cont) {
+  const e = await llamar("estado");
+  anadir(cont, h("h1", null, "Proyecto"), h("p", { class: "sub" }, `${e.nombre} · ${e.creado} · ${e.ruta}`),
+    h("div", { class: "fila" }, h("button", { onclick: () => hacer("", () => llamar("abrir_ruta_proyecto")) }, "Abrir carpeta del proyecto"),
+      h("button", { class: "pri", onclick: async () => { if (await ddRecargar()) refrescar(); } }, "Recalcular todo")),
+    tarjeta("Entradas del proyecto", tabla(e.resumen, { clase: "baja" })),
+    tarjeta("Avisos", h("div", null, e.avisos.length ? e.avisos.map((a) => h("p", { style: { margin: "2px 0" } }, "• " + a)) : "Sin avisos.")),
+    tarjeta("Registro de actividad (auditoría)", h("pre", { class: "log" }, e.actividad.join("\n"))));
+  const log = cont.querySelector("pre.log"); log.scrollTop = log.scrollHeight;
+}
+
+/* ------------------------------------------------------------ entradas */
+async function ddEntradas(cont) {
+  const r = await llamar("entradas");
+  anadir(cont, h("h1", null, "Entradas"), h("p", { class: "sub" }, "Los archivos se copian a la carpeta del proyecto (Entradas/…); el original no se modifica. Al agregar archivos se recalcula todo."));
+  for (const [tipo, d] of Object.entries(r.tipos)) {
+    let sel = null;
+    const lista = h("div", { class: "lista", style: { maxHeight: "120px" } }, d.archivos.length ? d.archivos.map((n) =>
+      h("div", { class: "it", onclick: (ev) => { sel = n; [...ev.currentTarget.parentNode.children].forEach((c) => c.classList.toggle("sel", c === ev.currentTarget)); } }, n)) : h("div", { class: "it nota" }, "— vacío —"));
+    const agregar = async (rutas) => {
+      if (!rutas || !rutas.length) return;
+      const x = await hacer("Copiando…", () => llamar("agregar", tipo, rutas));
+      if (!x) return;
+      aviso(x.mensaje, "ok");
+      if (x.errores.length) await informar("Algunos archivos no se copiaron", x.errores.slice(0, 12).join("\n"));
+      refrescar();
+    };
+    anadir(cont, tarjeta(d.titulo, h("p", { class: "nota" }, d.ayuda), lista, h("div", { class: "fila", style: { marginTop: "8px" } },
+      h("button", { onclick: async () => agregar(await hacer("", () => api("dialogo_archivos", d.ext, d.varios))) }, d.varios ? "Agregar archivos…" : "Agregar archivo…"),
+      tipo === "Leyes" ? h("button", { onclick: async () => {
+        const c = await hacer("", () => api("dialogo_carpeta")); if (!c) return;
+        const x = await hacer("Copiando…", () => llamar("agregar_carpeta_leyes", c)); if (x) { aviso(x.mensaje, "ok"); refrescar(); }
+      } }, "Agregar carpeta…") : null,
+      h("button", { onclick: async () => {
+        if (!sel) return aviso("Seleccione un archivo de la lista.");
+        if (await confirmar("Quitar archivo", `¿Quitar ${sel} del proyecto?\n(Se mueve a la subcarpeta _quitados; no se borra.)`, "Quitar")) { await hacer("Recalculando…", () => llamar("quitar", tipo, sel)); refrescar(); }
+      } }, "Quitar seleccionado"),
+      h("button", { onclick: () => hacer("", () => llamar("abrir_entradas", tipo)) }, "Abrir carpeta"))));
+  }
+  if (r.leyes) anadir(cont, tarjeta("Resumen de archivos de leyes", tabla(r.leyes, { clase: "alta" })));
+}
+
+/* ------------------------------------------------------------ parametros */
+async function ddParametros(cont) { return ddParametrosForm(cont, await llamar("parametros")); }
+function ddParametrosForm(cont, datos) {
+  vaciar(cont);
+  const { p, meta } = datos, E = meta.elem, ref = {};
+  const inp = (valor, clase = "") => h("input", { class: clase, value: String(valor ?? "") });
+  const guardar = (obj, k, el) => { obj[k] = el; return el; };
+  const f = { LD: {}, MAX: {}, LPD: {}, DUP: {}, BV: {}, FC_BLANCO: {}, COLUMNAS_BATCH: {}, TIPOS: {} };
+  const rejilla = (cols, filas, celda) => h("div", { class: "grid-p", style: { gridTemplateColumns: `auto repeat(${cols.length}, minmax(70px, 1fr))` } },
+    h("span"), cols.map((c) => h("span", { class: "cab" }, c)), filas.map(([clave, texto]) => [h("span", { class: "eti" }, texto), cols.map((c, j) => celda(clave, j, c))]).flat());
+  const g_lim = rejilla(["LD", "Máximo", "LPD"], E.map((e) => [e, e]), (e, j) => guardar((f[["LD", "MAX", "LPD"][j]]), e, inp(p[["LD", "MAX", "LPD"][j]][e])));
+  const g_dup = rejilla(["Error e (%)", "Factor F"], meta.dup, (t, j) => { f.DUP[t] = f.DUP[t] || []; return (f.DUP[t][j] = inp(p.DUP[t][j])); });
+  const g_bv = rejilla(E, meta.std, (t, j, e) => { f.BV[t] = f.BV[t] || {}; return (f.BV[t][e] = inp(p.BV[t][e])); });
+  const g_bl = h("div", { class: "form" }, meta.blanco.map(([t, n]) => campo(`Factor ${n} (× LPD)`, (f.FC_BLANCO[t] = inp(p.FC_BLANCO[t])))),
+    campo("'<x' → factor × LD", (f.FACTOR_MIN = inp(p.FACTOR_MIN))), campo("'>x' → factor × máximo", (f.FACTOR_MAX = inp(p.FACTOR_MAX))));
+  f.DENS = { proyecto: inp(p.DENS.proyecto), corte: h("input", { type: "date", value: p.DENS.corte }) };
+  const g_alc = h("div", { class: "form" }, campo("Batch desde", (f.batch_desde = inp(p.batch_desde))), campo("Batch hasta", (f.batch_hasta = inp(p.batch_hasta))),
+    campo("Control externo (dato manual)", (f.control_externo = inp(p.control_externo))), campo("Proyecto de densidad (PROJECT)", f.DENS.proyecto),
+    campo("Densidad: labjobs finalizados hasta", f.DENS.corte), campo("Método de análisis (CSV)", (f.METODO = inp(p.METODO))),
+    campo("Método de sobrelímite (CSV)", (f.METODO_SOBRELIMITE = inp(p.METODO_SOBRELIMITE))));
+  const g_cols = h("div", { class: "form" }, meta.columnas.map(([k, n]) => campo(n, (f.COLUMNAS_BATCH[k] = inp(p.COLUMNAS_BATCH[k])))));
+  const g_tipos = h("div", { class: "form" }, meta.tipos.map(([k, n]) => campo(n, (f.TIPOS[k] = inp(p.TIPOS[k])))));
+  const err = h("p", { class: "err" });
+  const leer = () => {
+    const v = (x) => x.value;
+    const o = { LD: {}, MAX: {}, LPD: {}, BV: {}, DUP: {}, FC_BLANCO: {}, COLUMNAS_BATCH: {}, TIPOS: {} };
+    for (const k of ["LD", "MAX", "LPD"]) for (const e of E) o[k][e] = v(f[k][e]);
+    for (const [t] of meta.dup) o.DUP[t] = f.DUP[t].map(v);
+    for (const [t] of meta.std) { o.BV[t] = {}; for (const e of E) o.BV[t][e] = v(f.BV[t][e]); }
+    for (const [t] of meta.blanco) o.FC_BLANCO[t] = v(f.FC_BLANCO[t]);
+    for (const k of ["FACTOR_MIN", "FACTOR_MAX", "batch_desde", "batch_hasta", "control_externo", "METODO", "METODO_SOBRELIMITE"]) o[k] = v(f[k]);
+    o.DENS = { proyecto: v(f.DENS.proyecto), corte: v(f.DENS.corte) };
+    for (const [k] of meta.columnas) o.COLUMNAS_BATCH[k] = v(f.COLUMNAS_BATCH[k]);
+    for (const [k] of meta.tipos) o.TIPOS[k] = v(f.TIPOS[k]);
+    return o;
+  };
+  async function guardarTodo() {
+    err.textContent = "";
+    let cambios;
+    try { cambios = await api("llamar", "parametros_cambios", [leer()]).catch((e) => { throw e; }); } catch (e) { err.textContent = "⚠ " + e.message; return; }
+    if (!cambios.length) return aviso("No hay cambios en los parámetros.");
+    const txt = cambios.slice(0, 20).map(([k, a, b]) => `${k}: ${a} → ${b}`).join("\n") + (cambios.length > 20 ? `\n… y ${cambios.length - 20} más` : "");
+    if (!await confirmar("Guardar parámetros", `Se guardarán ${cambios.length} cambios:\n\n${txt}\n\nSe recalculará todo. ¿Continuar?`, "Guardar")) return;
+    const r = await hacer("Guardando y recalculando…", () => llamar("parametros_guardar", leer()));
+    if (r) { aviso("Parámetros guardados y recalculado.", "ok"); refrescar(); }
+  }
+  anadir(cont, h("h1", null, "Parámetros"),
+    h("p", { class: "sub" }, "Valores iniciales del informe de setiembre 2026. Se guardan en el proyecto (Parametros/parametros.json) y cada cambio queda en el registro de actividad. Nota: el LPD de Cu y Mo del informe (0.003 y 0.001) difiere del guardado en Qorec (0.03 y 0.0025); confirme cuál corresponde."),
+    h("div", { class: "fila" }, h("button", { class: "pri", onclick: guardarTodo }, "Guardar y recalcular"),
+      h("button", { onclick: async () => { const d = await hacer("", () => llamar("parametros_defecto")); if (d) { ddParametrosForm(cont, d); err.textContent = ""; document.querySelector(".pagina .err").textContent = "Valores del informe cargados en el formulario; presione Guardar para aplicarlos."; } } }, "Restablecer valores del informe"),
+      h("button", { onclick: async () => { const r = await hacer("", () => api("dialogo_archivos", "json", false)); if (r && r.length) { const d = await hacer("", () => llamar("parametros_importar", r[0])); if (d) { ddParametrosForm(cont, d); document.querySelector(".pagina .err").textContent = "Parámetros cargados en el formulario; presione Guardar para aplicarlos."; } } } }, "Importar parametros.json…")),
+    err,
+    h("div", { class: "cols dos" }, tarjeta("Límites de detección (%, Ag en g/t)", g_lim), tarjeta("Duplicados (método hiperbólico)", g_dup, h("p", { class: "nota" }, "m = (2+e)/(2−e);  b = LPD × F;  f(x) = √(m²x² + b²)"))),
+    h("div", { class: "cols dos" }, tarjeta("Estándares: mejor valor (BV)", g_bv), tarjeta("Blancos y valores fuera de rango", g_bl)),
+    tarjeta("Alcance del informe y datos manuales", g_alc),
+    h("div", { class: "cols dos" }, tarjeta("Avanzado: columnas del batch", g_cols), tarjeta("Avanzado: texto de cada tipo (columna QC)", g_tipos)));
+}
+
+/* ------------------------------------------------------------ datos */
+async function ddDatos(cont) {
+  const q = DD.datos;
+  cont.className = "pagina fija";
+  const d = await llamar("datos", q.batch, q.tipo, q.buscar, q.solo);
+  anadir(cont, h("h1", null, "Datos"), h("p", { class: "sub" }, "Tabla maestra con cambios aplicados (una fila por muestra). Clic derecho sobre una fila para omitirla, cambiar su control o intercambiar códigos: se registra en la bitácora con su justificación; el dato crudo no se toca."));
+  if (d.vacio) return anadir(cont, tablaVacia("Cargue el batch y las leyes para ver los datos."));
+  const buscar = h("input", { value: q.buscar, placeholder: "Código de laboratorio o sondaje…", style: { flex: 1, minWidth: "200px" } });
+  let tmp; buscar.addEventListener("input", () => { clearTimeout(tmp); tmp = setTimeout(() => { q.buscar = buscar.value; refrescarSinPerderFoco(); }, 350); });
+  const refrescarSinPerderFoco = async () => { await irA(Modulo.actual); const b = document.querySelector(".pagina input[placeholder^='Código']"); if (b) { b.focus(); b.setSelectionRange(b.value.length, b.value.length); } };
+  const solo = h("input", { type: "checkbox", checked: q.solo, onchange: (ev) => { q.solo = ev.target.checked; refrescar(); } });
+  anadir(cont, h("div", { class: "fila" }, "Batch", selectorDe(["Todos", ...d.batches], q.batch, (v) => { q.batch = v; refrescar(); }),
+    "Tipo", selectorDe(["Todos", ...d.tipos], q.tipo, (v) => { q.tipo = v; refrescar(); }), buscar, h("label", null, solo, " Solo muestras con ajuste")),
+    h("p", { class: "nota" }, `Mostrando ${Math.min(d.total, d.tope)} de ${d.total} muestras` + (d.total > d.tope ? " (use los filtros para acotar)." : ".")),
+    h("div", { class: "crece", style: { minHeight: 0, display: "flex" } }, tabla(d, { tenue: d.omitidas, menu: (i, ev) => ddMenuDato(d.filas[i][4], d.filas[i][5], ev) })));
+}
+function ddMenuDato(cod, tipoActual, ev) {
+  menuContextual(ev, [
+    { texto: `Omitir ${cod}`, accion: () => ddAjuste(cod, "Omitir") },
+    { texto: "Cambiar control…", accion: () => ddAjuste(cod, "Cambiar Control", tipoActual) },
+    { texto: "Intercambiar con otro código…", accion: () => ddAjuste(cod, "Intercambiar") }, "-",
+    { texto: "Quitar los ajustes de esta muestra", accion: async () => { await hacer("Recalculando…", () => llamar("quitar_ajustes", cod)); refrescar(); } }]);
+}
+async function ddAjuste(cod, accion, tipoActual = "") {
+  let nuevo = "", padre = "";
+  if (accion === "Cambiar Control") {
+    const b = await llamar("bitacora");
+    nuevo = await pedir("Cambiar control", `Nuevo control de ${cod}:`, b.tipos.includes(tipoActual) ? tipoActual : b.tipos[0], "text", b.tipos); if (nuevo == null) return;
+    padre = await pedir("Muestra padre (opcional)", "Código de la muestra padre (vacío = la anterior):"); if (padre == null) return;
+  } else if (accion === "Intercambiar") {
+    nuevo = ((await pedir("Intercambiar", `Intercambiar el control de ${cod} con el código:`)) || "").trim(); if (!nuevo) return;
+  }
+  const obs = ((await pedir("Justificación", "Observaciones (obligatorio, queda en la bitácora):")) || "").trim();
+  if (!obs) return informar("Justificación requerida", "No se registró el ajuste: la bitácora necesita una justificación.");
+  const r = await hacer("Recalculando…", () => llamar("ajuste_rapido", cod, accion, nuevo, padre, obs));
+  if (r) { aviso(`${accion} ${cod}: recalculado.`, "ok"); refrescar(); }
+}
+
+/* ------------------------------------------------------------ ajustes (bitacora) */
+async function ddAjustes(cont) {
+  cont.className = "pagina fija";
+  const b = await llamar("bitacora");
+  let filas = b.filas.map((f) => [...f]);
+  const cuerpo = h("div", { class: "tabla crece" }), error = h("div", { class: "err", style: { whiteSpace: "pre-wrap" } }, b.problemas.length ? "⚠ " + b.problemas.join("\n⚠ ") : "");
+  const quitar = new Set();
+  function pintar() {
+    const cab = ["", "Código de lab", "Acción", "Nuevo código / control", "Muestra padre", "Observaciones (justificación)"];
+    const tr = filas.map((f, i) => h("tr", null,
+      h("td", null, h("input", { type: "checkbox", onchange: (ev) => (ev.target.checked ? quitar.add(i) : quitar.delete(i)) })),
+      h("td", null, h("input", { value: f[0], onchange: (ev) => (f[0] = ev.target.value.trim()) })),
+      h("td", null, selectorDe(b.acciones, f[1], (v) => (f[1] = v))),
+      h("td", null, h("input", { value: f[2], onchange: (ev) => (f[2] = ev.target.value) })),
+      h("td", null, h("input", { value: f[3], onchange: (ev) => (f[3] = ev.target.value) })),
+      h("td", null, h("input", { value: f[4], style: { minWidth: "380px" }, onchange: (ev) => (f[4] = ev.target.value) }))));
+    vaciar(cuerpo).append(h("table", null, h("thead", null, h("tr", null, cab.map((c) => h("th", null, c)))), h("tbody", null, tr)));
+  }
+  async function guardar(forzar = false) {
+    const r = await hacer("Guardando y recalculando…", () => llamar("bitacora_guardar", filas.filter((f) => f[0].trim()), forzar));
+    if (!r) return;
+    if (!r.guardado) {
+      if (await confirmar("La bitácora tiene advertencias", r.advertencias.join("\n") + "\n\n¿Guardar de todos modos? (los ajustes inválidos se ignoran)", "Guardar igual")) return guardar(true);
+      error.textContent = "⚠ " + r.advertencias.join("\n⚠ "); return;
+    }
+    aviso("Bitácora guardada y recalculada.", "ok"); refrescar();
+  }
+  pintar();
+  anadir(cont, h("h1", null, "Ajustes (bitácora)"),
+    h("p", { class: "sub" }, "Omitir excluye la muestra y su par; Intercambiar permuta la etiqueta de control entre dos códigos (no los valores); Cambiar Control cambia el control y/o fija la muestra padre. El dato crudo no se modifica: los resultados se calculan «Original» (sin cambios) y «Con cambios»."),
+    h("div", { class: "fila" }, h("button", { onclick: () => { filas.push(["", "Omitir", "", "", ""]); pintar(); } }, "Agregar fila"),
+      h("button", { onclick: () => { filas = filas.filter((_, i) => !quitar.has(i)); quitar.clear(); pintar(); } }, "Quitar filas marcadas"),
+      h("button", { onclick: async () => { const r = await hacer("", () => api("dialogo_archivos", "csv", false)); if (r && r.length) { const x = await hacer("", () => llamar("bitacora_importar", r[0])); if (x) { filas = x.filas; pintar(); aviso(`${filas.length} ajustes leídos; presione «Guardar y recalcular» para aplicarlos.`); } } } }, "Importar CSV…"),
+      h("button", { onclick: async () => { const r = await hacer("", () => api("dialogo_guardar", "ajustes_bitacora.csv", "csv")); if (r) { await hacer("", () => llamar("bitacora_exportar", r, filas)); aviso("Bitácora exportada.", "ok"); } } }, "Exportar CSV…"),
+      h("span", { class: "espacio" }), h("button", { onclick: refrescar }, "Descartar cambios"), h("button", { class: "pri", onclick: () => guardar(false) }, "Guardar y recalcular")),
+    cuerpo, error);
+}
+
+/* ------------------------------------------------------------ resultados */
+async function ddResultados(cont) {
+  cont.className = "pagina fija";
+  const con = DD.verResultados !== false;
+  const r = await llamar("resultados", con);
+  anadir(cont, h("h1", null, "Resultados"));
+  if (r.vacio) return anadir(cont, h("p", { class: "nota" }, r.nota));
+  const ext = h("input", { type: "number", min: 0, value: r.control_externo, style: { width: "100px" }, onchange: async (ev) => { await hacer("Recalculando…", () => llamar("set_control_externo", ev.target.value)); refrescar(); } });
+  anadir(cont, h("div", { class: "fila" }, "Versión:", selectorDe([[1, "Con cambios (bitácora aplicada)"], [0, "Original (sin cambios)"]], con ? 1 : 0, (v) => { DD.verResultados = v === "1"; refrescar(); }),
+    h("span", { style: { width: "16px" } }), "Control externo (dato manual):", ext), h("p", { class: "nota" }, r.nota));
+  DD.tabRes = DD.tabRes || r.orden[0];
+  const area = h("div", { class: "crece", style: { display: "flex", minHeight: 0 } }), tabs = h("div", { class: "tabs" });
+  function mostrar(clave) {
+    DD.tabRes = clave;
+    [...tabs.children].forEach((b, i) => b.classList.toggle("sel", r.orden[i] === clave));
+    const t = r.tablas[clave], opc = { clase: "alta" };
+    if (clave === "T4_Exactitud" && con) opc.extra = [
+      { titulo: "Round Robin", celda: (i) => selectorDe(["", "Consistente", "Inconsistente"], r.manual[i].rr, (v) => llamar("set_manual", "rr", r.manual[i].clave, v)) },
+      { titulo: "Estado certificado", celda: (i) => selectorDe(["", "Certificado", "Provisional"], r.manual[i].certificado, (v) => llamar("set_manual", "certificado", r.manual[i].clave, v)) }];
+    vaciar(area).append(tabla(t, opc));
+  }
+  r.orden.forEach((k) => tabs.append(h("button", { onclick: () => mostrar(k) }, r.tablas[k].titulo)));
+  anadir(cont, tabs, area); mostrar(r.orden.includes(DD.tabRes) ? DD.tabRes : r.orden[0]);
+}
+
+/* ------------------------------------------------------------ graficos */
+async function ddGraficos(cont) {
+  cont.className = "pagina fija";
+  const g = DD.graf;
+  const area = h("div", { class: "imagen-cont crece" }), nota = h("p", { class: "nota" });
+  const tipos = DD_CATS[g.cat];
+  const sel = (opc, val, f) => selectorDe(opc, val, f);
+  const mover = (d) => { g.elem = DD_ELEM[(DD_ELEM.indexOf(g.elem) + d + DD_ELEM.length) % DD_ELEM.length]; refrescar(); };
+  anadir(cont, h("h1", null, "Gráficos"),
+    h("div", { class: "fila" }, "Gráfico", sel(Object.keys(DD_CATS), g.cat, (v) => { g.cat = v; g.tipo = 0; refrescar(); }),
+      "Control", sel(tipos.length ? tipos.map((t, i) => [i, t]) : [[0, "—"]], g.tipo, (v) => { g.tipo = +v; pintar(); }, { disabled: !tipos.length }),
+      "Elemento", sel(DD_ELEM, g.elem, (v) => { g.elem = v; pintar(); }), "Versión", sel([[1, "Con cambios"], [0, "Original"]], g.ver ? 1 : 0, (v) => { g.ver = v === "1"; pintar(); }),
+      h("button", { onclick: () => mover(-1) }, "◀"), h("button", { onclick: () => mover(1) }, "▶")), area, nota);
+  async function pintar() {
+    const r = await hacer("Dibujando…", () => llamar("grafico", g.cat, g.tipo, g.elem, g.ver));
+    if (!r) return;
+    vaciar(area); nota.textContent = "";
+    if (r.vacio) return (nota.textContent = "Cargue el batch y las leyes para ver los gráficos.");
+    area.append(imagenInteractiva(r)); nota.textContent = r.nota;
+  }
+  pintar();
+}
+
+/* ------------------------------------------------------------ densidad */
+async function ddDensidad(cont) {
+  const q = DD.dens;
+  const r = await llamar("densidad", q.grupo, q.it);
+  anadir(cont, h("h1", null, "Densidad (SG)"), h("p", { class: "sub" }, r.info),
+    h("div", { class: "fila" }, "Agrupar por", selectorDe(["Alteración", "Litología"], q.grupo, (v) => { q.grupo = v; refrescar(); }),
+      "Depuración", selectorDe([[0, "Original"], [1, "1.ª iteración"], [2, "2.ª iteración (informe)"]], q.it, (v) => { q.it = +v; refrescar(); })));
+  if (r.vacio) return;
+  anadir(cont, h("div", { style: { textAlign: "center", marginBottom: "14px" } }, imagenInteractiva(r)), tabla(r.tabla, { clase: "alta" }));
+}
+
+/* ------------------------------------------------------------ round robin */
+async function ddRoundRobin(cont) {
+  const q = DD.rr;
+  const r = await llamar("rr", q.std, q.elem);
+  anadir(cont, h("h1", null, "Round Robin"), h("p", { class: "sub" }, "Comparación interlaboratorio de los estándares. Mean y ±2SD/±3SD son los valores de consenso del archivo (no se recalculan). Cu, Mo, As y Zn en %, Ag en g/t."));
+  if (r.vacio) return anadir(cont, h("p", { class: "nota" }, "Agregue el Excel de Round Robin en Entradas para ver este módulo."));
+  q.std = r.estandar;
+  anadir(cont, h("div", { class: "fila" }, "Estándar", selectorDe(r.estandares, r.estandar, (v) => { q.std = v; refrescar(); }),
+    "Elemento", selectorDe(DD_ELEM, q.elem, (v) => { q.elem = v; refrescar(); }), h("span", { class: "espacio" }),
+    h("button", { onclick: async () => { const x = await hacer("", () => llamar("rr_aplicar")); if (x) aviso(x.mensaje, "ok", 8000); } }, "Aplicar sugerencias a la tabla de exactitud")),
+    h("div", { style: { textAlign: "center", marginBottom: "14px" } }, imagenInteractiva(r)),
+    r.sugerencia ? tarjeta("Sugerencia Consistente / Inconsistente", tabla(r.sugerencia, { clase: "baja" })) : null,
+    tarjeta("Resumen por laboratorio", tabla(r.laboratorios, { clase: "alta" })));
+}
+
+/* ------------------------------------------------------------ exportar */
+async function ddExportar(cont) {
+  const cats = ["Duplicados", "Blancos", "Estándares", "LPD", "Round Robin", "Densidad"], marcas = {};
+  const excel = h("input", { type: "checkbox", checked: true });
+  const ver = selectorDe(["Con cambios", "Original (sin cambios)", "Ambas versiones"], "Con cambios", () => {});
+  const lista = h("div", { class: "lista", style: { maxHeight: "260px" } });
+  anadir(cont, h("h1", null, "Exportar"), h("p", { class: "sub" }, "Destino: " + DD.info.ruta + "/Resultados"),
+    tarjeta("Qué exportar", h("p", null, h("label", null, excel, " Libro de Excel con todas las tablas (T1–T7, sin ajustes, ajustes, parámetros, Round Robin, datos)")),
+      cats.map((c) => h("p", { style: { margin: "4px 0" } }, h("label", null, (marcas[c] = h("input", { type: "checkbox", checked: ["Duplicados", "Blancos", "Estándares"].includes(c) })), " Gráficos PNG: " + c))),
+      h("div", { class: "fila", style: { marginTop: "10px" } }, "Versión de los gráficos", ver)),
+    h("div", { class: "fila" }, h("button", { class: "pri", onclick: async () => {
+      const r = await hacer("Exportando (puede tardar unos minutos con muchos gráficos)…", () => llamar("exportar", excel.checked, cats.filter((c) => marcas[c].checked), ver.value));
+      if (!r) return;
+      anadir(vaciar(lista), r.archivos.map((a) => h("div", { class: "it" }, a)));
+      aviso(`Exportado: ${r.archivos.length} archivos en ${r.carpeta}`, "ok", 9000);
+    } }, "Exportar"), h("button", { onclick: () => abrirRuta(DD.info.ruta + "/Resultados") }, "Abrir carpeta de resultados")), lista);
+}

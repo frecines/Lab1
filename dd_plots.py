@@ -2,8 +2,8 @@
 """
 Graficos QAQC de perforacion diamantina.
 
-Cada funcion dibuja sobre una matplotlib.figure.Figure ya creada (la ventana le
-asigna un canvas Qt antes, para que funcionen los tooltips de mplcursors; las
+Cada funcion dibuja sobre una matplotlib.figure.Figure ya creada (la interfaz web
+la prepara con `fig._tips` para registrar los tooltips); las
 figuras para exportar marcan `fig.estatica = True` y no los necesitan).
 
 @author: frecines
@@ -20,19 +20,11 @@ CAJA = dict(boxstyle="round,pad=0.35", edgecolor="#374151", facecolor="#F3F4F6")
 
 
 def _tooltip(fig, artista, texto):
-    if getattr(fig, "estatica", False):
-        return
-    import mplcursors
-    cursor = mplcursors.cursor(artista, hover=True)
-
-    @cursor.connect("add")
-    def _al_agregar(sel):
-        sel.annotation.set_text(texto(int(sel.index)))
-        sel.annotation.get_bbox_patch().set_alpha(0.9)
-
-    if not hasattr(fig, "_cursores"):
-        fig._cursores = []
-    fig._cursores.append(cursor)
+    """Registra el artista para los tooltips de la interfaz web: `texto(i)` recibe el
+    indice del punto. Las figuras para exportar (sin `fig._tips`) no los necesitan."""
+    tips = getattr(fig, "_tips", None)
+    if tips is not None:
+        tips.append((artista, texto))
 
 
 def _sin_datos(fig, titulo, motivo="Sin datos para este control y elemento"):

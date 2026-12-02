@@ -1,0 +1,377 @@
+# -*- coding: utf-8 -*-
+"""
+Sesion del modulo Perforacion diamantina: lo que cada pantalla necesita del motor
+(entradas, parametros, datos, bitacora, resultados, graficos, densidad, Round Robin,
+exportacion). Devuelve estructuras JSON; no depende de ninguna interfaz.
+
+@author: frecines
+"""
+import functools
+import os
+
+import pandas as pd
+
+import dd_calc as dc
+import dd_estado
+import dd_export as dx
+import dd_params as dp
+import dd_plots
+import dd_roundrobin as rrm
+import web_util as wu
+
+ENTRADAS = {   # tipo -> (titulo, ayuda, extensiones, varios)
+    "Batch": ("Batch de muestreo", "Excel con la hoja del batch (BATCH, HOLE_NUMBER, QC, MUESTRA LAB2...). "
+              "Si hay varios se usa el más reciente.", "excel", False),
+    "Leyes": ("Leyes del laboratorio", "CSV de cada entrega (PELIM...). Los .a/.b/.c continúan el mismo batch; "
+              "los .r (reanálisis), CMACSV y Subjob se guardan pero no se usan.", "csv", True),
+    "Densidad": ("Densidad y leyendas", "Excel maestro de densidad (hoja DENS) y leyendas de alteración y "
+                 "litología. Se reconocen por el nombre de sus hojas.", "excel", True),
+    "RoundRobin": ("Round Robin", "ALL_DATA_ROUND_ROBIN.xlsx (consenso por estándar y elemento).", "excel", False),
+}
+ETIQUETA_COLUMNA = {"BATCH": "N° de batch", "HOLE": "Sondaje", "FROM": "Desde (m)", "TO": "Hasta (m)",
+                    "COD_MINA": "Código de mina", "QC": "Tipo de muestra (QC)", "COD_LAB": "Código de laboratorio"}
+NOMBRES_T = {"T1_Batches": "1. Batches", "T2_RatioInsercion": "2. Ratio de inserción",
+             "T3_Precision": "3. Precisión", "T4_Exactitud": "4. Exactitud",
+             "T5_Contaminacion": "5. Contaminación", "T6_LD_LPD": "6. LD y LPD"}
+ENCABEZADOS = {"T3_Precision": ["Control", "Elemento", "N", "Fallas", "TE (%)", "Clase"],
+               "T4_Exactitud": ["Elemento", "Estándar", "BV", "Media", "N", "MFC", "Sesgo (%)", "CV (%)", "Clase"],
+               "T5_Contaminacion": ["Control", "Elemento", "N", "Fallos", "TE (%)", "Clase"]}
+CATEGORIAS = ["Duplicados", "Blancos", "Estándares", "LPD"]
+TIPOS_CATEGORIA = {"Duplicados": dp.TIPOS_DUP, "Blancos": dp.TIPOS_BLANCO, "Estándares": dp.TIPOS_STD, "LPD": []}
+NOTA_RESULTADOS = ("Original = datos crudos tal como vienen del batch y del laboratorio. Con cambios = aplicando la "
+                   "bitácora. Precisión: 0-5 % Excelente, 5-10 % Aceptable, 10-20 % Marginal, > 20 % Pobre. "
+                   "Exactitud: sesgo 0-5 % Aceptable, 5-10 % Cuestionable, > 10 % Inaceptable (media, sesgo y CV sin "
+                   "los puntos fuera de ±3SD = MFC). Blancos: TE ≤ 5 % Aceptable.")
+
+
+def _num(texto, nombre):
+    try:
+        return float(str(texto).strip().replace(",", "."))
+    except ValueError:
+        raise dp.ErrorParametros(f"'{texto}' no es un número válido en {nombre}.") from None
+
+
+class Diamantina:
+    PUBLICOS = ("estado", "recargar", "entradas", "agregar", "agregar_carpeta_leyes", "quitar",
+                "parametros", "parametros_defecto", "parametros_importar", "parametros_cambios",
+                "parametros_guardar", "datos", "ajuste_rapido", "quitar_ajustes", "bitacora",
+                "bitacora_guardar", "bitacora_importar", "bitacora_exportar", "resultados", "set_manual",
+                "set_control_externo", "grafico", "densidad", "rr", "rr_aplicar", "exportar",
+                "abrir_ruta_proyecto", "abrir_entradas")
+
+    def __init__(self, proyecto, ajustes=None):
+        self.estado_ = dd_estado.Estado(proyecto)
+        self.proyecto = proyecto
+        self.ajustes = ajustes
+        self._catalogos = {}
+        self.recargar()
+
+    @property
+    def e(self):
+        return self.estado_
+
+    # ------------------------------------------------------------------ proyecto
+    def recargar(self):
+        self._catalogos = {}
+        self.e.cargar()
+        self.proyecto.registrar("Proyecto cargado", f"{len(self.e.res.m_original)} muestras"
+                                if self.e.res is not None else "sin datos suficientes")
+        return self.estado()
+
+    def estado(self):
+        pr, e = self.proyecto, self.e
+        filas = [(d, n, "✓ Cargado" if n else ("Falta (obligatorio)" if not ok else "Opcional"))
+                 for _, d, n, ok in e.resumen_entradas()]
+        return wu.limpiar({
+            "nombre": pr.nombre, "creado": pr.meta.get("creado", ""), "ruta": pr.ruta,
+            "resumen": wu.a_tabla(pd.DataFrame(filas, columns=["Entrada", "Archivos", "Estado"]), semaforo=False),
+            "avisos": [a.strip("  ") for a in e.avisos], "actividad": pr.leer_actividad(150),
+            "con_datos": e.res is not None, "faltantes": e.faltantes,
+            "muestras": 0 if e.res is None else len(e.res.m_original),
+            "con_densidad": bool(e.densidad), "con_rr": e.rr is not None})
+
+    def abrir_ruta_proyecto(self):
+        wu.abrir_ruta(self.proyecto.ruta)
+
+    def abrir_entradas(self, tipo):
+        wu.abrir_ruta(self.proyecto.entradas(tipo))
+
+    # ------------------------------------------------------------------ entradas
+    def entradas(self):
+        pr = self.proyecto
+        out = {tipo: {"titulo": t, "ayuda": a, "ext": ext, "varios": v,
+                      "archivos": [os.path.basename(f) for f in pr.archivos(tipo)]}
+               for tipo, (t, a, ext, v) in ENTRADAS.items()}
+        df = self.e.archivos_leyes
+        return wu.limpiar({"tipos": out, "leyes": wu.a_tabla(df, semaforo=False) if df is not None and len(df) else None})
+
+    def agregar(self, tipo, rutas):
+        cuenta, errores = self.proyecto.importar_varios(tipo, list(rutas))
+        resumen = ", ".join(f"{n} {a}" for a, n in cuenta.items()) or "nada nuevo"
+        if cuenta.get("copiado") or cuenta.get("reemplazado"):
+            self.recargar()
+        return {"mensaje": f"{ENTRADAS[tipo][0]}: {resumen}.", "errores": errores}
+
+    def agregar_carpeta_leyes(self, carpeta):
+        rutas = [os.path.join(carpeta, n) for n in sorted(os.listdir(carpeta)) if n.lower().endswith(".csv")]
+        if not rutas:
+            raise ValueError("La carpeta no tiene archivos CSV.")
+        return self.agregar("Leyes", rutas)
+
+    def quitar(self, tipo, nombre):
+        self.proyecto.quitar(tipo, nombre)
+        self.recargar()
+
+    # ---------------------------------------------------------------- parametros
+    def _meta_parametros(self):
+        return {"elem": dp.ELEM, "dup": [[t, dp.CORTO[t]] for t in dp.TIPOS_DUP],
+                "std": [[t, f"{dp.CORTO[t]} ({dp.NOMBRE_STD[t]})"] for t in dp.TIPOS_STD],
+                "blanco": [[t, dp.CORTO[t]] for t in dp.TIPOS_BLANCO],
+                "columnas": [[k, v] for k, v in ETIQUETA_COLUMNA.items()],
+                "tipos": [[t, dp.CORTO.get(t, "Muestra de roca (ASSAY)")] for t in dp.PREDETERMINADOS["TIPOS"]]}
+
+    def parametros(self):
+        return wu.limpiar({"p": self.e.p, "meta": self._meta_parametros()})
+
+    def parametros_defecto(self):
+        return wu.limpiar({"p": dp.normalizar({}), "meta": self._meta_parametros()})
+
+    def parametros_importar(self, ruta):
+        return wu.limpiar({"p": dp.leer(ruta), "meta": self._meta_parametros()})
+
+    def _formulario(self, f):
+        """El formulario de la web (todo texto) -> dict de parametros validado."""
+        p = {"LD": {}, "MAX": {}, "LPD": {}, "BV": {}, "DUP": {}, "FC_BLANCO": {}}
+        for k in ("LD", "MAX", "LPD"):
+            for e in dp.ELEM:
+                p[k][e] = _num(f[k][e], f"{k} de {e}")
+        for t in dp.TIPOS_DUP:
+            p["DUP"][t] = [_num(f["DUP"][t][0], f"error de {dp.CORTO[t]}"),
+                           _num(f["DUP"][t][1], f"factor F de {dp.CORTO[t]}")]
+        for t in dp.TIPOS_STD:
+            p["BV"][t] = {e: _num(f["BV"][t][e], f"BV {dp.CORTO[t]} {e}") for e in dp.ELEM}
+        p["FC_BLANCO"] = {t: _num(f["FC_BLANCO"][t], f"factor {dp.CORTO[t]}") for t in dp.TIPOS_BLANCO}
+        p.update(FACTOR_MIN=_num(f["FACTOR_MIN"], "factor '<x'"), FACTOR_MAX=_num(f["FACTOR_MAX"], "factor '>x'"),
+                 batch_desde=int(_num(f["batch_desde"], "batch desde")),
+                 batch_hasta=int(_num(f["batch_hasta"], "batch hasta")),
+                 control_externo=int(_num(f["control_externo"], "control externo")),
+                 METODO=str(f["METODO"]).strip(), METODO_SOBRELIMITE=str(f["METODO_SOBRELIMITE"]).strip(),
+                 DENS={"proyecto": str(f["DENS"]["proyecto"]).strip(), "corte": str(f["DENS"]["corte"]).strip()},
+                 COLUMNAS_BATCH={k: str(v).strip() for k, v in f["COLUMNAS_BATCH"].items()},
+                 TIPOS={k: str(v).strip() for k, v in f["TIPOS"].items()})
+        return dp.validar(dp.normalizar(p))
+
+    def parametros_cambios(self, formulario):
+        nuevo = self._formulario(formulario)
+        return [[k, str(a), str(b)] for k, a, b in dp.diferencias(self.e.p, nuevo)]
+
+    def parametros_guardar(self, formulario):
+        nuevo = self._formulario(formulario)
+        cambios = self.e.guardar_parametros(nuevo)
+        if cambios:
+            self.recargar()
+        return {"cambios": len(cambios)}
+
+    # --------------------------------------------------------------------- datos
+    def datos(self, batch="Todos", tipo="Todos", buscar="", solo_ajustes=False):
+        res = self.e.res
+        if res is None:
+            return {"vacio": True, "batches": [], "tipos": []}
+        m = res.m_ajustada
+        opciones = {"batches": [str(v) for v in sorted(m.BATCH.unique())], "tipos": sorted(map(str, m.TIPO.unique()))}
+        if batch != "Todos":
+            m = m[m.BATCH == int(batch)]
+        if tipo != "Todos":
+            m = m[m.TIPO == tipo]
+        texto = (buscar or "").strip().lower()
+        if texto:
+            m = m[m.COD_LAB.str.contains(texto, regex=False)
+                  | m.HOLE_NUMBER.astype(str).str.lower().str.contains(texto, regex=False)]
+        if solo_ajustes:
+            m = m[(m.ACCION != "") | (m.TIPO != m.COD_LAB.map(res.m_original.set_index("COD_LAB").TIPO))]
+        cols = ["BATCH", "HOLE_NUMBER", "DEPTH_FROM", "DEPTH_TO", "COD_LAB", "TIPO", "PARENT", "ACCION",
+                "LAB_JOB"] + dp.ELEM
+        tope = 3000
+        t = wu.a_tabla(m[cols], 4, semaforo=False, max_filas=tope)
+        t["omitidas"] = [i for i in range(min(len(m), tope)) if m.ACCION.iloc[i] == "Omitir"]
+        return wu.limpiar(dict(t, **opciones, vacio=False, tope=tope))
+
+    def _aplicar_bitacora(self, bit, descripcion):
+        self.e.guardar_bitacora(bit)
+        self.proyecto.registrar("Ajuste", descripcion)
+        self.e.recalcular()
+        self._catalogos = {}
+
+    def ajuste_rapido(self, cod, accion, nuevo="", parent="", obs=""):
+        if self.e.res is None:
+            raise ValueError("Cargue el batch y las leyes primero.")
+        if not str(obs).strip():
+            raise ValueError("La bitácora necesita una justificación (observaciones).")
+        nuevo, parent = str(nuevo).strip(), str(parent).strip()
+        if accion == "Intercambiar":
+            if not nuevo:
+                raise ValueError("Indique el código con el que se intercambia.")
+            if nuevo not in set(self.e.res.m_original.COD_LAB):
+                raise ValueError(f"{nuevo} no está en el batch evaluado.")
+        filas = [(cod, accion, nuevo, parent, str(obs).strip())]
+        if accion == "Intercambiar":
+            filas.append((nuevo, accion, cod, "", ""))
+        bit = pd.concat([self.e.bit, pd.DataFrame(filas, columns=dc.COLUMNAS_BITACORA)], ignore_index=True)
+        self._aplicar_bitacora(bit, f"{accion} {cod}")
+        return self.estado()
+
+    def quitar_ajustes(self, cod):
+        bit = self.e.bit
+        resto = bit[(bit.cod_lab != cod) & (bit.nuevo_codigo != cod)]
+        if len(resto) != len(bit):
+            self._aplicar_bitacora(resto.reset_index(drop=True), f"Quitar ajustes de {cod}")
+
+    def bitacora(self):
+        problemas = self.e.res.problemas_bitacora if self.e.res else []
+        return {"filas": self.e.bit.fillna("").astype(str).values.tolist(), "acciones": list(dc.ACCIONES),
+                "tipos": list(self.e.p["TIPOS"]), "problemas": list(problemas)[:8]}
+
+    def bitacora_guardar(self, filas, forzar=False):
+        bit = pd.DataFrame([tuple(str(c).strip() for c in f) for f in filas], columns=dc.COLUMNAS_BITACORA)
+        bit = bit[bit.cod_lab != ""].reset_index(drop=True)
+        advertencias = []
+        if self.e.res is not None:
+            advertencias += dc.validar_bitacora(self.e.res.m_original, bit, self.e.p)[:8]
+        sin_obs = bit[(bit.observaciones == "") & (bit.accion != "Intercambiar")]
+        if len(sin_obs):
+            advertencias.append(f"{len(sin_obs)} ajustes no tienen observaciones (conviene justificar cada ajuste).")
+        if advertencias and not forzar:
+            return {"guardado": False, "advertencias": advertencias}
+        self._aplicar_bitacora(bit, f"Bitácora guardada ({len(bit)} ajustes)")
+        return {"guardado": True, "advertencias": []}
+
+    def bitacora_importar(self, ruta):
+        bit = dc.leer_bitacora(ruta)
+        return {"filas": bit.fillna("").astype(str).values.tolist()}
+
+    def bitacora_exportar(self, ruta, filas):
+        pd.DataFrame([tuple(f) for f in filas], columns=dc.COLUMNAS_BITACORA).to_csv(
+            ruta, index=False, encoding="utf-8-sig")
+        return {"ruta": ruta}
+
+    # ----------------------------------------------------------------- resultados
+    def resultados(self, con_cambios=True):
+        res = self.e.res
+        if res is None:
+            return {"vacio": True, "nota": "Cargue el batch y las leyes (página Entradas) para ver los resultados."}
+        tablas = res.tablas(bool(con_cambios))
+        out = {}
+        for clave, nombre in NOMBRES_T.items():
+            df = tablas[clave].copy()
+            if clave in ENCABEZADOS:
+                df.columns = ENCABEZADOS[clave] + list(df.columns[len(ENCABEZADOS[clave]):])
+            out[clave] = dict(wu.a_tabla(df, 4 if clave in ("T4_Exactitud", "T6_LD_LPD") else 2), titulo=nombre)
+        manual = []
+        if con_cambios:
+            t4 = tablas["T4_Exactitud"]
+            manual = [{"clave": f"{s}|{e}", "rr": self.e.manual.get("rr", {}).get(f"{s}|{e}", ""),
+                       "certificado": self.e.manual.get("certificado", {}).get(f"{s}|{e}", "")}
+                      for s, e in zip(t4["std"], t4.elem)]
+        return wu.limpiar({"vacio": False, "nota": NOTA_RESULTADOS, "tablas": out, "orden": list(NOMBRES_T),
+                           "manual": manual, "control_externo": self.e.p["control_externo"]})
+
+    def set_manual(self, campo, clave, valor):
+        self.e.manual.setdefault(campo, {})[clave] = valor
+        self.e.guardar_manual()
+
+    def set_control_externo(self, n):
+        n = int(n)
+        if n != self.e.p["control_externo"]:
+            self.e.guardar_parametros(dict(self.e.p, control_externo=n))
+            self.e.recalcular()
+            self._catalogos = {}
+
+    # ------------------------------------------------------------------- graficos
+    def _catalogo(self, con):
+        clave = (id(self.e.res), con)
+        if clave not in self._catalogos:
+            self._catalogos = {k: v for k, v in self._catalogos.items() if k[0] == id(self.e.res)}
+            self._catalogos[clave] = dx.catalogo(self.e.res, con)
+        return self._catalogos[clave]
+
+    @staticmethod
+    def _web(g):
+        return wu.figura_web(lambda fig: g.dibujar(fig=fig), g.tamano)
+
+    def grafico(self, categoria, tipo_idx, elemento, con_cambios=True):
+        if self.e.res is None:
+            return {"vacio": True}
+        tipos = TIPOS_CATEGORIA[categoria]
+        tipo = tipos[int(tipo_idx)] if tipos else None
+        for g in self._catalogo(bool(con_cambios)):
+            if g.categoria == categoria and g.tipo == tipo and g.elemento == elemento:
+                nota = ("Apoyo para el LPD: error relativo por par de pulpa contra su promedio, con el LD y el "
+                        "LPD configurados. El LPD del informe es un parámetro (ver Parámetros).") \
+                    if categoria == "LPD" else ""
+                return dict(self._web(g), nombre=g.nombre, nota=nota, vacio=False)
+        return {"vacio": True}
+
+    def densidad(self, grupo="Alteración", iteracion=2):
+        est = self.e
+        if not est.densidad:
+            return {"vacio": True, "info": "Agregue el Excel de densidad (hoja DENS) en Entradas para ver este módulo."}
+        d = est.dens_para("alter" if grupo == "Alteración" else "lito", int(iteracion))
+        dd = est.densidad
+        info = (f"{dd['archivo']}: {len(dd['usadas'])} muestras de «{est.p['DENS']['proyecto']}» con SpG, finalizadas "
+                f"hasta {est.p['DENS']['corte']}; {len(dd['excluidas'])} posteriores al corte quedan fuera.")
+        if d is None:
+            return {"vacio": True, "info": info}
+        fig = wu.figura_web(functools.partial(dd_plots.grafico_densidad, df=d["df"], grupo_col=d["grupo_col"],
+                                              nombres=d["nombres"], iteracion=d["iteracion"]), (11, 5.5))
+        return wu.limpiar(dict(fig, vacio=False, info=info, tabla=wu.a_tabla(d["resumen"], 4, semaforo=False)))
+
+    def rr(self, estandar=None, elemento="Cu"):
+        rr = self.e.rr
+        if rr is None:
+            return {"vacio": True}
+        estandares = list(rr.ESTANDAR.unique())
+        estandar = estandar if estandar in estandares else estandares[0]
+        resumen = rrm.resumen_por_lab(rr)
+        lab = resumen.rename(columns={"Lab Code": "Lab", "fuera_2SD": "Fuera ±2SD", "fuera_3SD": "Fuera ±3SD"})
+        t_lab = wu.a_tabla(lab[["ESTANDAR", "Elemento", "Lab", "n", "media", "sd", "ref", "Fuera ±2SD", "Fuera ±3SD"]],
+                           4, semaforo=False)
+        t_sug = None
+        if self.e.res is not None:
+            t_sug = wu.a_tabla(rrm.sugerir_consistencia(resumen, self.e.res.tablas(True)["T4_Exactitud"]), 4)
+        div = rrm.DIVISOR[elemento]
+        fig = wu.figura_web(functools.partial(dd_plots.grafico_round_robin, d=rr, estandar=estandar, e=elemento,
+                                              divisor=div, unidad="%" if div > 1 else "g/t"), (9, 5))
+        return wu.limpiar(dict(fig, vacio=False, estandares=estandares, estandar=estandar,
+                               sugerencia=t_sug, laboratorios=t_lab))
+
+    def rr_aplicar(self):
+        if self.e.rr is None or self.e.res is None:
+            raise ValueError("Faltan el Round Robin o los resultados.")
+        sug = rrm.sugerir_consistencia(rrm.resumen_por_lab(self.e.rr), self.e.res.tablas(True)["T4_Exactitud"])
+        for r in sug.itertuples(index=False):
+            self.e.manual.setdefault("rr", {})[f"{r[0]}|{r[1]}"] = r.Sugerencia
+        self.e.guardar_manual()
+        self.proyecto.registrar("Round Robin", "sugerencias aplicadas a la tabla de exactitud")
+        return {"mensaje": "Sugerencias aplicadas en Resultados → 4. Exactitud (puede cambiarlas allí)."}
+
+    # ------------------------------------------------------------------ exportar
+    def exportar(self, excel=True, categorias=(), version="Con cambios"):
+        est = self.e
+        if est.res is None:
+            raise ValueError("Cargue el batch y las leyes primero.")
+        resultados = self.proyecto.resultados
+        todas = [(True, "ConCambios"), (False, "Original")]
+        versiones = {"Con cambios": todas[:1], "Original (sin cambios)": todas[1:]}.get(version, todas)
+        res, rr = est.res, est.rr
+        dens = est.dens_para("alter", 2) if "Densidad" in categorias else None
+        sello = pd.Timestamp.now().strftime("%Y%m%d_%H%M")
+        hecho = []
+        if excel:
+            hojas = dx.hojas_excel(res, est.dens_para("alter", 2), rr, dict(est.manual))
+            hecho.append(dx.exportar_excel(hojas, os.path.join(resultados, f"Resultados_QAQC_{sello}.xlsx")))
+        for con, sufijo in versiones:
+            graficos = [g for g in dx.catalogo(res, con, rr, dens) if g.categoria in categorias]
+            hecho += dx.exportar_pngs(graficos, os.path.join(resultados, "Graficos", sufijo), 200)
+        self.proyecto.registrar("Exportacion", f"{len(hecho)} archivos en Resultados")
+        return {"archivos": [os.path.relpath(a, self.proyecto.ruta) for a in hecho],
+                "carpeta": resultados}
