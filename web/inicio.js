@@ -5,7 +5,7 @@ let _inicio = null;
 async function mostrarInicio() {
   if (!_inicio) _inicio = await api("inicio");
   const raiz = vaciar($("#raiz"));
-  raiz.append(h("div", { class: "inicio" }, h("div", { class: "centro" },
+  raiz.append(h("div", { class: "inicio" }, h("div", { class: "arriba" }, botonAcerca()), h("div", { class: "centro" },
       h("h1", null, "Módulo QAQC"),
       h("p", { class: "sub" }, "Elija el tipo de muestras que va a controlar"),
       h("div", { class: "modos" }, _inicio.modos.map((m) =>
@@ -53,7 +53,7 @@ async function elegirProyecto(modo) {
   txtRaiz.addEventListener("change", listar);
   txtNuevo.addEventListener("keydown", (ev) => { if (ev.key === "Enter") crear(); });
 
-  vaciar($("#raiz")).append(h("div", { class: "inicio" },
+  vaciar($("#raiz")).append(h("div", { class: "inicio" }, h("div", { class: "arriba" }, botonAcerca()),
     h("div", { class: "centro" }, h("div", { class: "proy" },
       h("div", { class: "fila" }, h("button", { onclick: mostrarInicio }, "← Volver"), h("h1", { style: { margin: 0 } }, modo.titulo + " — proyectos")),
       h("p", { class: "sub" }, "Todos los archivos del proyecto se copian a su carpeta y la aplicación importa desde ahí; los originales no se modifican."),

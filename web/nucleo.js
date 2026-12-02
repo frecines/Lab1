@@ -176,6 +176,18 @@ function visorGraficos(titulo, graficos, { avisos = [], pie = [] } = {}) {
   return m;
 }
 
+/* ------------------------------------------------------------ acerca de */
+function acercaDe() {
+  abrirModal({ titulo: "Acerca de", clase: "medio",
+    cuerpo: h("div", { style: { textAlign: "center", lineHeight: "1.7" } },
+      h("div", { style: { color: "var(--acento)" } }, icono("escudo", 44)),
+      h("h1", { style: { margin: "6px 0 2px" } }, "Módulo QAQC"),
+      h("p", { class: "sub", style: { margin: 0 } }, "Control de calidad de muestras: operación mina y perforación diamantina"),
+      h("p", { style: { marginTop: "18px", fontSize: "16px" } }, "Desarrollado por ", h("b", null, "Felix Recines Trinidad"))),
+    botones: [{ texto: "Cerrar", valor: null, primario: true }] });
+}
+const botonAcerca = () => h("button", { onclick: acercaDe, title: "Acerca de" }, "Acerca de");
+
 /* ------------------------------------------------------------ iconos y cinta de accesos directos */
 const ICONOS = {
   cambiar: "M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7", carpeta: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
@@ -210,7 +222,7 @@ function montarModulo({ marca, sub, nombreProyecto, paginas, inicio = 0, accesos
   const lateral = h("div", { class: "lateral" }, h("div", { class: "marca" }, "Opciones", h("small", null, sub)),
     paginas.map((p, i) => h("a", { onclick: () => irA(i) }, p.nombre)));
   const cont = h("div", { class: "pagina" });
-  const cab = h("div", { class: "cabecera" }, h("div", { class: "espacio", html: `<b>${marca}</b> · ` }, nombreProyecto));
+  const cab = h("div", { class: "cabecera" }, h("div", { class: "espacio", html: `<b>${marca}</b> · ` }, nombreProyecto), botonAcerca());
   vaciar($("#raiz")).append(h("div", { class: "app" }, h("div", { class: "principal" }, cab, cinta(accesos), cont), lateral));
   Modulo.cont = cont; Modulo.lateral = lateral;
   return irA(inicio);
