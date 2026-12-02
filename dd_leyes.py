@@ -1,8 +1,12 @@
 # -*- coding: utf-8 -*-
 """
-Lectura de los archivos de leyes del laboratorio (CSV) y del batch de muestreo.
+Lectura de los archivos de leyes del laboratorio (CSV, TXT, XLSX, XLS...) y del batch.
 
-Los CSV del laboratorio traen: metadatos (LabjobNo, DispatchNo, fechas...), 5 filas
+Los archivos de texto admiten cualquier separador (se detecta solo o se indica en
+Parametros: coma, punto y coma, tabulacion, barra vertical u otro caracter). Los Excel se
+leen igual que los CSV: la misma estructura exportada a Excel.
+
+Los archivos del laboratorio traen: metadatos (LabjobNo, DispatchNo, fechas...), 5 filas
 de cabecera (metodo, variable, unidad, minimo y maximo de deteccion) y una fila
 por muestra. Valores '<x' (bajo el limite), celdas vacias y columnas repetidas del
 mismo elemento con otro metodo (MA402, altas leyes).
@@ -19,9 +23,18 @@ import pandas as pd
 
 import dd_params as dp
 
+EXT_TEXTO = (".csv", ".txt", ".tsv")
+EXT_EXCEL = (".xlsx", ".xlsm", ".xls", ".xlsb", ".ods")
+EXT_TABLA = EXT_TEXTO + EXT_EXCEL
+CANDIDATOS_SEP = [",", ";", "\t", "|"]
+
 # Archivos que no se usan como leyes del batch
 RE_EXCLUIR = re.compile(r"CMACSV|Subjob", re.I)
-RE_REANALISIS = re.compile(r"\.r\.csv$", re.I)
+RE_REANALISIS = re.compile(r"\.r\.[a-z]+$", re.I)
+
+
+def es_tabla(nombre):
+    return nombre.lower().endswith(EXT_TABLA) and not os.path.basename(nombre).startswith("~$")
 
 
 def limpiar_nombre(nombre):
@@ -33,7 +46,7 @@ def limpiar_nombre(nombre):
 
 def clasificar_archivo(nombre):
     """'leyes' | 'reanalisis' | 'excluido' | 'otro' segun el nombre del archivo."""
-    if not nombre.lower().endswith(".csv"):
+    if not es_tabla(nombre):
         return "otro"
     if RE_EXCLUIR.search(nombre):
         return "excluido"
@@ -50,14 +63,64 @@ def _decodificar(ruta):
         return datos.decode("latin-1")          # archivos antiguos
 
 
-def leer_csv_lab(ruta):
-    """Lee un CSV del laboratorio. Devuelve (meta, DataFrame, deteccion).
+def detectar_separador(texto):
+    """Separador de un texto tabular: el candidato que da un numero de campos estable."""
+    lineas = [l for l in texto.splitlines()[:80] if l.strip()]
+    mejor, puntaje = ",", 0
+    for cand in CANDIDATOS_SEP:
+        cuentas = [l.count(cand) for l in lineas]
+        frecuentes = [c for c in cuentas if c > 0]
+        if not frecuentes:
+            continue
+        moda = max(set(frecuentes), key=frecuentes.count)
+        p = frecuentes.count(moda) * moda
+        if p > puntaje:
+            mejor, puntaje = cand, p
+    return mejor
+
+
+def _celda(v):
+    if v is None or (isinstance(v, float) and np.isnan(v)):
+        return ""
+    if isinstance(v, (pd.Timestamp,)) or hasattr(v, "strftime"):
+        return v.strftime("%d/%m/%Y")
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return str(v).strip()
+
+
+def _filas(ruta, separador="auto"):
+    """Todas las filas de un archivo (texto o Excel) como listas de texto."""
+    if ruta.lower().endswith(EXT_EXCEL):
+        hojas = pd.read_excel(ruta, header=None, sheet_name=None, engine=_motor())
+        elegida = next(iter(hojas.values()))
+        for df in hojas.values():                       # la hoja que tiene la fila 'SAMPLE'
+            if df.shape[1] and df.iloc[:, 0].astype(str).str.strip().str.upper().eq("SAMPLE").any():
+                elegida = df
+                break
+        return [[_celda(v) for v in fila] for fila in elegida.itertuples(index=False, name=None)]
+    texto = _decodificar(ruta)
+    sep = detectar_separador(texto) if separador in (None, "", "auto") else separador
+    return list(csv.reader(io.StringIO(texto), delimiter=sep))
+
+
+def leer_tabla(ruta, separador="auto"):
+    """Tabla con encabezado en la primera fila (batch): Excel o texto con separador."""
+    if ruta.lower().endswith(EXT_EXCEL):
+        return pd.read_excel(ruta, engine=_motor())
+    texto = _decodificar(ruta)
+    sep = detectar_separador(texto) if separador in (None, "", "auto") else separador
+    return pd.read_csv(io.StringIO(texto), sep=sep)
+
+
+def leer_csv_lab(ruta, separador="auto"):
+    """Lee un archivo de leyes del laboratorio (CSV, TXT, XLSX, XLS). Devuelve (meta, DataFrame, deteccion).
 
     meta: dict con LabjobNo, DispatchNo, DATE RECEIVED, ...
     DataFrame: COD_LAB, ARCHIVO y una columna 'Variable|Metodo' por analito.
     deteccion: {'Variable|Metodo': (min, max, unidad)}.
     """
-    filas = list(csv.reader(io.StringIO(_decodificar(ruta))))
+    filas = _filas(ruta, separador)
     meta, i_muestra = {}, None
     for i, r in enumerate(filas):
         if r and r[0].strip().upper() == "SAMPLE":
@@ -91,6 +154,16 @@ def leer_csv_lab(ruta):
     return meta, pd.DataFrame(registros), deteccion
 
 
+def _a_float(texto):
+    """float de un texto con punto o coma decimal ('0,012' y '1,234.5' tambien valen)."""
+    t = texto.strip().replace(" ", "").replace("\u00a0", "")
+    if "," in t and "." not in t:
+        t = t.replace(",", ".")
+    elif "," in t:
+        t = t.replace(",", "")
+    return float(t)
+
+
 def num(valor):
     """(valor, bajo_limite). '<0.001' -> (0.001, True); vacio -> (nan, False)."""
     v = valor.strip() if isinstance(valor, str) else ""
@@ -98,11 +171,11 @@ def num(valor):
         return float("nan"), False
     if v.startswith("<"):
         try:
-            return float(v[1:]), True
+            return _a_float(v[1:]), True
         except ValueError:
             return float("nan"), False
     try:
-        return float(v), False
+        return _a_float(v), False
     except ValueError:
         return float("nan"), False
 
@@ -139,7 +212,7 @@ def cargar_leyes(archivos, p=None, avisos=None):
     filas = []
     for ruta in archivos:
         try:
-            meta, df, _ = leer_csv_lab(ruta)
+            meta, df, _ = leer_csv_lab(ruta, p.get("SEPARADOR", "auto"))
         except ValueError as e:
             avisos.append(str(e))
             continue
@@ -170,14 +243,14 @@ def cargar_leyes(archivos, p=None, avisos=None):
     return todo.drop_duplicates("COD_LAB", keep="last").reset_index(drop=True)
 
 
-def resumen_archivos(archivos):
+def resumen_archivos(archivos, separador="auto"):
     """Tabla con un resumen por archivo (labjob, dispatch, fechas, N muestras)."""
     filas = []
     for ruta in archivos:
         nombre = os.path.basename(ruta)
         fila = {"Archivo": limpiar_nombre(nombre), "Tipo": clasificar_archivo(nombre)}
         try:
-            meta, df, _ = leer_csv_lab(ruta)
+            meta, df, _ = leer_csv_lab(ruta, separador)
             fila.update({"Labjob": meta.get("LabjobNo", ""),
                          "Dispatch": meta.get("DispatchNo", ""),
                          "Recibido": meta.get("DATE RECEIVED", ""),
@@ -191,7 +264,7 @@ def resumen_archivos(archivos):
 
 
 def listar_leyes(carpeta):
-    """Archivos CSV de leyes de una carpeta (recursivo), sin reanalisis ni copias."""
+    """Archivos de leyes (CSV/TXT/Excel) de una carpeta (recursivo), sin reanalisis ni excluidos."""
     salida = []
     for raiz, _, nombres in os.walk(carpeta):
         for n in nombres:
@@ -211,7 +284,7 @@ def leer_batch(ruta, p=None):
     p = dp.normalizar(p or {})
     cols = p["COLUMNAS_BATCH"]
     try:
-        b = pd.read_excel(ruta, engine=_motor())
+        b = leer_tabla(ruta, p.get("SEPARADOR", "auto"))
     except ValueError as e:
         raise ValueError(f"No se pudo leer el batch {os.path.basename(ruta)}: {e}") from e
     b.columns = [str(c).strip() for c in b.columns]

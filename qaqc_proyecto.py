@@ -2,17 +2,19 @@
 """
 Proyectos de QAQC: una carpeta por proyecto donde se carga toda la informacion.
 
-    <Carpeta de proyectos>/
-        <Nombre del proyecto>/
-            proyecto.json          nombre, modulo (mina / diamantina), fechas
-            Entradas/<tipo>/       copias de los archivos cargados (el original no se toca)
-            Parametros/            parametros.json y datos manuales
-            Bitacora/              ajustes_bitacora.csv (perforacion diamantina)
-            Resultados/            Excel, PNG y informes generados
-            actividad.log          registro de lo que se hizo y cuando
+    <Carpeta de proyectos>/<Nombre del proyecto>/
+        LEEME.txt              que contiene cada carpeta
+        proyecto.json          nombre, modulo (mina / diamantina), fechas
+        01_Entradas/<NN_tipo>/ copias de los archivos cargados (el original no se toca)
+        02_Parametros/         parametros y datos manuales
+        03_Bitacora/           ajustes de la bitacora (perforacion diamantina)
+        04_Resultados/         Excel, PNG e informes generados
+        actividad.log          registro de lo que se hizo y cuando
 
-La aplicacion importa siempre desde la carpeta del proyecto: al abrirlo se leen los
-archivos que ya contiene, y los archivos que se agregan se COPIAN alli.
+Todo lo que el proyecto necesita esta dentro de la carpeta (sin rutas absolutas): se puede
+copiar a otra PC y abrir tal cual. La aplicacion importa siempre desde la carpeta del
+proyecto: al abrirlo se leen los archivos que ya contiene, y los archivos que se agregan se
+COPIAN alli.
 
 @author: frecines
 """
@@ -25,19 +27,75 @@ from datetime import datetime
 
 NOMBRE_ARCHIVO = "proyecto.json"
 ACTIVIDAD = "actividad.log"
+LEEME = "LEEME.txt"
+
+C_ENTRADAS, C_PARAMETROS, C_BITACORA, C_RESULTADOS = "01_Entradas", "02_Parametros", "03_Bitacora", "04_Resultados"
+CARPETAS_FIJAS = (C_PARAMETROS, C_BITACORA, C_RESULTADOS)
+# nombres anteriores de las carpetas (se renombran al abrir un proyecto antiguo)
+_ANTIGUOS = {"Entradas": C_ENTRADAS, "Parametros": C_PARAMETROS, "Bitacora": C_BITACORA, "Resultados": C_RESULTADOS}
 
 MODOS = {
     "mina": {"titulo": "Operación mina", "subtitulo": "Muestras de blastholes",
              "entradas": {"BD_Leyes": "BD de Leyes (Excel)",
                           "Reporte_QAQC": "Reporte de muestras QAQC (Excel)",
-                          "Control_Externo": "Control externo (Excel del laboratorio externo)"}},
+                          "Control_Externo": "Control externo (Excel del laboratorio externo)"},
+             "subcarpetas": {"BD_Leyes": "01_BD_Leyes", "Reporte_QAQC": "02_Reporte_QAQC",
+                             "Control_Externo": "03_Control_Externo"}},
     "diamantina": {"titulo": "Perforación diamantina", "subtitulo": "Campañas de sondajes",
                    "entradas": {"Batch": "Batch de muestreo (Excel)",
-                                "Leyes": "Leyes del laboratorio (CSV)",
+                                "Leyes": "Leyes del laboratorio (CSV / Excel)",
                                 "Densidad": "Densidad y leyendas (Excel)",
-                                "RoundRobin": "Round Robin (Excel)"}},
+                                "RoundRobin": "Round Robin (Excel)"},
+                   "subcarpetas": {"Batch": "01_Batch", "Leyes": "02_Leyes_laboratorio",
+                                   "Densidad": "03_Densidad_y_leyendas", "RoundRobin": "04_Round_Robin"}},
 }
-CARPETAS_FIJAS = ("Parametros", "Bitacora", "Resultados")
+_ANTIGUOS_ENTRADAS = {"Batch": "01_Batch", "Leyes": "02_Leyes_laboratorio", "Densidad": "03_Densidad_y_leyendas",
+                      "RoundRobin": "04_Round_Robin", "BD_Leyes": "01_BD_Leyes", "Reporte_QAQC": "02_Reporte_QAQC",
+                      "Control_Externo": "03_Control_Externo"}
+TEXTO_LEEME = {
+    "mina": """PROYECTO QAQC - OPERACION MINA (blastholes)
+Proyecto: {nombre}
+Creado: {creado}
+
+Esta carpeta contiene TODO el proyecto. Para trabajar en otra PC, copie la carpeta completa
+y, en la aplicacion Modulo QAQC, elija el modulo "Operacion mina" y la carpeta que la contiene.
+
+CONTENIDO
+  proyecto.json       Datos del proyecto (nombre, modulo, fecha). No editar.
+  actividad.log       Registro de lo que se hizo, quien y cuando (auditoria).
+  01_Entradas/        Archivos cargados (copias; los originales no se tocan).
+      01_BD_Leyes/        BD de leyes (Excel, hoja "General"). Se usa el archivo mas reciente.
+      02_Reporte_QAQC/    Reporte de muestras QAQC (Excel, hoja "LEYES SGS"). Se usa el mas reciente.
+      03_Control_Externo/ Reporte del laboratorio externo (Excel).
+  02_Parametros/      estandares.json (estandares y contrasena) e historial_estandares.csv
+                      (cada cambio de estandares con fecha y usuario).
+  03_Bitacora/        (sin uso en mina)
+  04_Resultados/      Reporte_QAQC.xlsx, informe Word, Graficos/ (PNG). Se pueden borrar y regenerar.
+""",
+    "diamantina": """PROYECTO QAQC - PERFORACION DIAMANTINA
+Proyecto: {nombre}
+Creado: {creado}
+
+Esta carpeta contiene TODO el proyecto. Para trabajar en otra PC, copie la carpeta completa
+y, en la aplicacion Modulo QAQC, elija el modulo "Perforacion diamantina" y la carpeta que la contiene.
+
+CONTENIDO
+  proyecto.json       Datos del proyecto (nombre, modulo, fecha). No editar.
+  actividad.log       Registro de lo que se hizo, quien y cuando (auditoria).
+  01_Entradas/        Archivos cargados (copias; los originales no se tocan).
+      01_Batch/                 Batch de muestreo (Excel). Se usa el archivo mas reciente.
+      02_Leyes_laboratorio/     Resultados del laboratorio (CSV, TXT, XLSX o XLS; una entrega por archivo).
+                                Los .a/.b/.c continuan el mismo batch; .r (reanalisis), CMACSV y Subjob
+                                se guardan pero no se usan.
+      03_Densidad_y_leyendas/   Excel de densidad (hoja DENS) y leyendas de alteracion y litologia.
+      04_Round_Robin/           Excel de Round Robin (consenso por estandar y elemento).
+  02_Parametros/      parametros.json (LD, LPD, factores, estandares BV, alcance, separador de CSV),
+                      manual.json (Round Robin y estado de certificado marcados a mano).
+  03_Bitacora/        ajustes_bitacora.csv: omitir / intercambiar / cambiar control, con su justificacion.
+                      El dato crudo nunca se modifica: los ajustes se aplican sobre una copia.
+  04_Resultados/      Excel de resultados, Graficos/ (PNG), informe Word. Se pueden borrar y regenerar.
+""",
+}
 _INVALIDOS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
@@ -69,6 +127,29 @@ class Proyecto:
         if self.modo not in MODOS:
             raise ErrorProyecto(f"Modulo desconocido en el proyecto: {self.modo!r}.")
         self.nombre = self.meta.get("nombre") or os.path.basename(self.ruta)
+        self._asegurar_estructura()
+
+    def _asegurar_estructura(self):
+        """Renombra carpetas de versiones antiguas, crea las que falten y escribe el LEEME."""
+        try:
+            for viejo, nuevo in _ANTIGUOS.items():
+                a, b = os.path.join(self.ruta, viejo), os.path.join(self.ruta, nuevo)
+                if os.path.isdir(a) and not os.path.exists(b):
+                    os.rename(a, b)
+            entradas = os.path.join(self.ruta, C_ENTRADAS)
+            for tipo, nuevo in MODOS[self.modo]["subcarpetas"].items():
+                a, b = os.path.join(entradas, tipo), os.path.join(entradas, nuevo)
+                if os.path.isdir(a) and not os.path.exists(b):
+                    os.rename(a, b)
+                os.makedirs(b, exist_ok=True)
+            for c in CARPETAS_FIJAS:
+                os.makedirs(os.path.join(self.ruta, c), exist_ok=True)
+            leeme = os.path.join(self.ruta, LEEME)
+            if not os.path.exists(leeme):
+                with open(leeme, "w", encoding="utf-8-sig", newline="\r\n") as f:
+                    f.write(TEXTO_LEEME[self.modo].format(nombre=self.nombre, creado=self.meta.get("creado", "")))
+        except OSError:
+            pass            # carpeta de solo lectura: se puede consultar igual
 
     # --------------------------------------------------------------- crear / listar
     @classmethod
@@ -82,11 +163,9 @@ class Proyecto:
         if os.path.exists(ruta):
             raise ErrorProyecto(f"Ya existe una carpeta '{carpeta}' en {raiz}.")
         os.makedirs(ruta)
-        meta = {"nombre": nombre.strip(), "modo": modo, "version": 1,
+        meta = {"nombre": nombre.strip(), "modo": modo, "version": 2,
                 "creado": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 "creado_por": _usuario()}
-        for sub in list(CARPETAS_FIJAS) + [f"Entradas/{k}" for k in MODOS[modo]["entradas"]]:
-            os.makedirs(os.path.join(ruta, *sub.split("/")), exist_ok=True)
         with open(os.path.join(ruta, NOMBRE_ARCHIVO), "w", encoding="utf-8") as f:
             json.dump(meta, f, ensure_ascii=False, indent=2)
         proyecto = cls(ruta)
@@ -119,11 +198,11 @@ class Proyecto:
     def entradas(self, tipo):
         if tipo not in MODOS[self.modo]["entradas"]:
             raise ErrorProyecto(f"El modulo {self.modo} no tiene entradas de tipo '{tipo}'.")
-        return self.carpeta("Entradas", tipo)
+        return self.carpeta(C_ENTRADAS, MODOS[self.modo]["subcarpetas"][tipo])
 
     @property
     def resultados(self):
-        return self.carpeta("Resultados")
+        return self.carpeta(C_RESULTADOS)
 
     def archivos(self, tipo):
         """Archivos cargados de un tipo, ordenados por nombre (sin temporales de Excel)."""
@@ -180,7 +259,7 @@ class Proyecto:
         return cuenta, errores
 
     def quitar(self, tipo, nombre):
-        """Quita un archivo del proyecto (lo mueve a Entradas/<tipo>/_quitados)."""
+        """Quita un archivo del proyecto (lo mueve a la subcarpeta _quitados)."""
         carpeta = self.entradas(tipo)
         origen = os.path.join(carpeta, nombre)
         if os.path.dirname(os.path.abspath(origen)) != os.path.abspath(carpeta):
@@ -192,7 +271,7 @@ class Proyecto:
 
     # ----------------------------------------------------------- datos del proyecto
     def ruta_parametros(self, nombre="parametros.json"):
-        return os.path.join(self.carpeta("Parametros"), nombre)
+        return os.path.join(self.carpeta(C_PARAMETROS), nombre)
 
     def leer_json(self, nombre, defecto=None):
         ruta = self.ruta_parametros(nombre)
@@ -213,7 +292,7 @@ class Proyecto:
 
     @property
     def ruta_bitacora(self):
-        return os.path.join(self.carpeta("Bitacora"), "ajustes_bitacora.csv")
+        return os.path.join(self.carpeta(C_BITACORA), "ajustes_bitacora.csv")
 
     # ------------------------------------------------------------------- actividad
     def registrar(self, accion, detalle=""):

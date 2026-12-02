@@ -42,6 +42,10 @@ PREDETERMINADOS = {
     "BV": {T_SB: {"Cu": 0.2411, "Ag": 2.16, "Mo": 0.00416, "As": 0.0058, "Zn": 0.0199},
            T_SM: {"Cu": 0.3841, "Ag": 3.89, "Mo": 0.0101, "As": 0.0129, "Zn": 0.0452},
            T_SA: {"Cu": 0.5967, "Ag": 7.4, "Mo": 0.0165, "As": 0.0296, "Zn": 0.128}},
+    # Certificado de cada estandar: 2SD del mejor valor (ppm; Ag en g/t). Solo para el informe (Tabla 7).
+    "BV2SD": {T_SB: {"Cu": 98, "Ag": 0.25, "Mo": 3.2, "As": 4, "Zn": 12},
+              T_SM: {"Cu": 159, "Ag": 0.44, "Mo": 5, "As": 12, "Zn": 34},
+              T_SA: {"Cu": 247, "Ag": 0.88, "Mo": 6, "As": 18, "Zn": 84}},
     "control_externo": 202,           # dato manual del informe
     "batch_desde": 1, "batch_hasta": 9999,
     # Lectura del batch: columna del archivo para cada campo
@@ -54,6 +58,8 @@ PREDETERMINADOS = {
               T_DP: "Duplicado Pulpa", T_SA: "STD ALTO", T_SM: "STD MEDIO", T_SB: "STD BAJO"},
     # Metodos de analisis del laboratorio (fila de codigos del CSV)
     "METODO": "MA405", "METODO_SOBRELIMITE": "MA402",
+    # Separador de los archivos de texto (CSV/TXT): 'auto', ',', ';', tabulacion u otro caracter
+    "SEPARADOR": "auto",
     # Densidad
     "DENS": {"proyecto": "MREDP PHASE 2", "corte": "2026-09-29"},
 }
@@ -109,6 +115,9 @@ def validar(p):
         for e in ELEM:
             if not float(p["BV"][t][e]) > 0:
                 raise ErrorParametros(f"El BV de {t} {e} debe ser mayor que 0.")
+    sep = p.get("SEPARADOR", "auto")
+    if sep != "auto" and len(sep) != 1:
+        raise ErrorParametros("El separador debe ser 'auto' o un solo caracter (coma, punto y coma, tabulacion...).")
     if p["batch_desde"] > p["batch_hasta"]:
         raise ErrorParametros("El batch 'desde' no puede ser mayor que el 'hasta'.")
     if not 0 < float(p["FACTOR_MIN"]) <= 1 or float(p["FACTOR_MAX"]) < 1:

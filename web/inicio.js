@@ -17,7 +17,7 @@ window.mostrarInicio = mostrarInicio;
 
 async function elegirProyecto(modo) {
   let proyectos = [], seleccion = -1;
-  const txtRaiz = h("input", { value: _inicio.raiz, style: { flex: 1 } });
+  const txtRaiz = h("input", { value: _inicio.raices[modo.clave], style: { flex: 1 } });
   const lista = h("div", { class: "lista" });
   const detalle = h("div", { class: "nota", style: { minHeight: "38px", margin: "8px 0" } });
   const txtNuevo = h("input", { placeholder: "Nombre del proyecto nuevo (ej. MREDP Setiembre 2026)", style: { flex: 1 } });
@@ -27,7 +27,7 @@ async function elegirProyecto(modo) {
   async function listar() {
     const r = await hacer("", () => api("listar_proyectos", modo.clave, txtRaiz.value));
     if (!r) return;
-    _inicio.raiz = txtRaiz.value;
+    _inicio.raices[modo.clave] = txtRaiz.value;
     proyectos = r; seleccion = -1; btnAbrir.disabled = true; vaciar(detalle);
     vaciar(lista);
     if (!r.length) lista.append(h("div", { class: "it nota" }, "No hay proyectos en esta carpeta: escriba un nombre y cree uno."));

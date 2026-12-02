@@ -121,3 +121,6 @@ pre.log{margin:0;max-height:240px;overflow:auto;font:12px/1.5 Consolas,monospace
 .modal .imagen-cont .visor img{max-height:calc(78vh - 110px);width:auto;max-width:100%}
 .pagina.fija .imagen-cont .visor img{max-height:calc(100vh - 235px);width:auto;max-width:100%}
 td select{min-width:150px}
+
+.pagina.fija>.crece{min-height:0}
+.pagina.fija{padding-bottom:12px}

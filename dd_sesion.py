@@ -8,22 +8,26 @@ exportacion). Devuelve estructuras JSON; no depende de ninguna interfaz.
 """
 import functools
 import os
+from datetime import datetime
 
 import pandas as pd
 
 import dd_calc as dc
 import dd_estado
 import dd_export as dx
+import dd_informe
+import dd_leyes as dl
 import dd_params as dp
 import dd_plots
 import dd_roundrobin as rrm
 import web_util as wu
 
 ENTRADAS = {   # tipo -> (titulo, ayuda, extensiones, varios)
-    "Batch": ("Batch de muestreo", "Excel con la hoja del batch (BATCH, HOLE_NUMBER, QC, MUESTRA LAB2...). "
-              "Si hay varios se usa el más reciente.", "excel", False),
+    "Batch": ("Batch de muestreo", "Excel o CSV con el batch (BATCH, HOLE_NUMBER, QC, MUESTRA LAB2...). "
+              "Si hay varios se usa el más reciente.", "tabla", False),
     "Leyes": ("Leyes del laboratorio", "CSV de cada entrega (PELIM...). Los .a/.b/.c continúan el mismo batch; "
-              "los .r (reanálisis), CMACSV y Subjob se guardan pero no se usan.", "csv", True),
+              "los .r (reanálisis), CMACSV y Subjob se guardan pero no se usan. Acepta CSV, TXT, XLSX y XLS; "
+              "el separador se detecta solo o se indica en Parámetros.", "tabla", True),
     "Densidad": ("Densidad y leyendas", "Excel maestro de densidad (hoja DENS) y leyendas de alteración y "
                  "litología. Se reconocen por el nombre de sus hojas.", "excel", True),
     "RoundRobin": ("Round Robin", "ALL_DATA_ROUND_ROBIN.xlsx (consenso por estándar y elemento).", "excel", False),
@@ -44,6 +48,14 @@ NOTA_RESULTADOS = ("Original = datos crudos tal como vienen del batch y del labo
                    "los puntos fuera de ±3SD = MFC). Blancos: TE ≤ 5 % Aceptable.")
 
 
+def _separador(valor):
+    """'auto' | un caracter. La tabulacion llega como '\\t' real o escrita 'tab'."""
+    v = str(valor if valor is not None else "auto")
+    if v == "\t" or v.strip().lower() in ("tab", "\\t", "tabulacion"):
+        return "\t"
+    return "auto" if v.strip().lower() in ("", "auto") else v.strip() if len(v.strip()) == 1 else v
+
+
 def _num(texto, nombre):
     try:
         return float(str(texto).strip().replace(",", "."))
@@ -57,7 +69,7 @@ class Diamantina:
                 "parametros_guardar", "datos", "ajuste_rapido", "quitar_ajustes", "bitacora",
                 "bitacora_guardar", "bitacora_importar", "bitacora_exportar", "resultados", "set_manual",
                 "set_control_externo", "grafico", "densidad", "rr", "rr_aplicar", "exportar",
-                "abrir_ruta_proyecto", "abrir_entradas")
+                "abrir_ruta_proyecto", "abrir_entradas", "lpd_datos", "lpd_guardar", "informe_datos", "informe")
 
     def __init__(self, proyecto, ajustes=None):
         self.estado_ = dd_estado.Estado(proyecto)
@@ -113,9 +125,9 @@ class Diamantina:
         return {"mensaje": f"{ENTRADAS[tipo][0]}: {resumen}.", "errores": errores}
 
     def agregar_carpeta_leyes(self, carpeta):
-        rutas = [os.path.join(carpeta, n) for n in sorted(os.listdir(carpeta)) if n.lower().endswith(".csv")]
+        rutas = [os.path.join(carpeta, n) for n in sorted(os.listdir(carpeta)) if dl.es_tabla(n)]
         if not rutas:
-            raise ValueError("La carpeta no tiene archivos CSV.")
+            raise ValueError("La carpeta no tiene archivos CSV, TXT o Excel.")
         return self.agregar("Leyes", rutas)
 
     def quitar(self, tipo, nombre):
@@ -151,11 +163,15 @@ class Diamantina:
         for t in dp.TIPOS_STD:
             p["BV"][t] = {e: _num(f["BV"][t][e], f"BV {dp.CORTO[t]} {e}") for e in dp.ELEM}
         p["FC_BLANCO"] = {t: _num(f["FC_BLANCO"][t], f"factor {dp.CORTO[t]}") for t in dp.TIPOS_BLANCO}
+        if "BV2SD" in f:
+            p["BV2SD"] = {t: {e: _num(f["BV2SD"][t][e], f"2SD del certificado {dp.CORTO[t]} {e}") for e in dp.ELEM}
+                          for t in dp.TIPOS_STD}
         p.update(FACTOR_MIN=_num(f["FACTOR_MIN"], "factor '<x'"), FACTOR_MAX=_num(f["FACTOR_MAX"], "factor '>x'"),
                  batch_desde=int(_num(f["batch_desde"], "batch desde")),
                  batch_hasta=int(_num(f["batch_hasta"], "batch hasta")),
                  control_externo=int(_num(f["control_externo"], "control externo")),
                  METODO=str(f["METODO"]).strip(), METODO_SOBRELIMITE=str(f["METODO_SOBRELIMITE"]).strip(),
+                 SEPARADOR=_separador(f.get("SEPARADOR", "auto")),
                  DENS={"proyecto": str(f["DENS"]["proyecto"]).strip(), "corte": str(f["DENS"]["corte"]).strip()},
                  COLUMNAS_BATCH={k: str(v).strip() for k, v in f["COLUMNAS_BATCH"].items()},
                  TIPOS={k: str(v).strip() for k, v in f["TIPOS"].items()})
@@ -311,6 +327,52 @@ class Diamantina:
                 return dict(self._web(g), nombre=g.nombre, nota=nota, vacio=False)
         return {"vacio": True}
 
+    # ----------------------------------------------------------------------- LPD
+    def lpd_datos(self, elemento="Cu", tipo=dp.T_DP, filtro="ninguno", desde="", hasta=""):
+        """Puntos (ley original, error relativo) de los duplicados para buscar el LPD a mano."""
+        res = self.e.res
+        if res is None:
+            return {"vacio": True}
+        tipos = dp.TIPOS_DUP if tipo == "Todos" else [tipo]
+        partes = []
+        for t in tipos:
+            d = dc.pares_duplicados(res.m_ajustada, t, elemento, self.e.p)
+            if len(d):
+                partes.append(d.assign(TIPO=dp.CORTO[t]))
+        vacia = pd.DataFrame(columns=["COD_LAB", "PARENT", "BATCH", "HOLE_NUMBER", "orig", "dup", "TIPO"])
+        d = pd.concat(partes, ignore_index=True) if partes else vacia
+        d["cod"] = pd.to_numeric(d.COD_LAB, errors="coerce")
+        rango = {"cod": [None if d.cod.isna().all() else int(d.cod.min()), None if d.cod.isna().all() else int(d.cod.max())],
+                 "batch": [None if d.empty else int(d.BATCH.min()), None if d.empty else int(d.BATCH.max())]}
+        col = {"cod": "cod", "batch": "BATCH"}.get(filtro)
+        if col:
+            if str(desde).strip():
+                d = d[d[col] >= float(desde)]
+            if str(hasta).strip():
+                d = d[d[col] <= float(hasta)]
+        prom = (d.orig + d.dup) / 2
+        er = (d.orig - d.dup).abs() / prom.where(prom > 0) * 100
+        d = d.assign(prom=prom, er=er).dropna(subset=["er"]).sort_values("orig")
+        puntos = [{"ddh": str(r.HOLE_NUMBER), "orig_cod": r.PARENT, "dup_cod": r.COD_LAB, "tipo": r.TIPO,
+                   "ley_o": float(r.orig), "ley_d": float(r.dup), "ley": float(r.prom), "er": float(r.er)}
+                  for r in d.itertuples()]
+        return wu.limpiar({"vacio": False, "elemento": elemento, "puntos": puntos, "n": len(puntos),
+                           "ld": self.e.p["LD"][elemento], "lpd": self.e.p["LPD"][elemento],
+                           "unidad": dp.UNIDAD[elemento], "rango": rango})
+
+    def lpd_guardar(self, elemento, valor):
+        """Guarda el LPD elegido en los parametros del proyecto y recalcula."""
+        try:
+            v = float(str(valor).replace(",", "."))
+        except ValueError:
+            raise ValueError(f"'{valor}' no es un número válido para el LPD.") from None
+        p = dict(self.e.p)
+        p["LPD"] = dict(p["LPD"], **{elemento: v})
+        self.e.guardar_parametros(p)
+        self.e.recalcular()
+        self._catalogos = {}
+        return {"lpd": v, "mensaje": f"LPD de {elemento} = {v} guardado; resultados recalculados."}
+
     def densidad(self, grupo="Alteración", iteracion=2):
         est = self.e
         if not est.densidad:
@@ -353,6 +415,42 @@ class Diamantina:
         self.e.guardar_manual()
         self.proyecto.registrar("Round Robin", "sugerencias aplicadas a la tabla de exactitud")
         return {"mensaje": "Sugerencias aplicadas en Resultados → 4. Exactitud (puede cambiarlas allí)."}
+
+    # -------------------------------------------------------------- informe Word
+    def informe_datos(self):
+        """Valores iniciales del formulario del informe (los recordados + lo que se calcula)."""
+        est = self.e
+        if est.res is None:
+            raise ValueError("Cargue el batch y las leyes primero.")
+        g = self.ajustes.get if self.ajustes else (lambda k, d=None: d)
+        t1 = est.res.tablas(True)["T1_Batches"]
+        hoy = datetime.now()
+        return {"para": g("dd_informe_para", ""), "de": g("dd_informe_de", ""), "fecha": hoy.strftime("%d/%m/%Y"),
+                "asunto": g("dd_informe_asunto", "Reporte de Control de Calidad"),
+                "laboratorio": g("dd_informe_lab", "Bureau Veritas (Inspectorate)"),
+                "mes": dd_informe.MESES[hoy.month - 1].capitalize(), "anio": str(hoy.year),
+                "fecha_inicio_envios": "", "fecha_cierre": hoy.strftime("%d/%m/%Y"), "muestras_enviadas": "",
+                "batches_enviados": "", "muestras_con_controles_lab": "", "batches_recibidos": str(len(t1)),
+                "muestras_recibidas": str(len(est.res.m_original)), "informe_ordinal": "", "batches_previos": "",
+                "fecha_previa": "", "obs_precision": "", "obs_exactitud": "", "obs_contaminacion": "",
+                "metodo_densidad": "parafina", "recomendaciones": g("dd_informe_recom", ""),
+                "graficos": True, "anexo": True,
+                "resumen": f"{len(t1)} batches ({int(t1.BATCH.min())} al {int(t1.BATCH.max())}), {len(est.res.m_original)} muestras evaluadas"}
+
+    def informe(self, datos):
+        est = self.e
+        if est.res is None:
+            raise ValueError("Cargue el batch y las leyes primero.")
+        datos = dict(datos)
+        if self.ajustes:
+            for k_ajuste, k in (("dd_informe_para", "para"), ("dd_informe_de", "de"), ("dd_informe_asunto", "asunto"),
+                                ("dd_informe_lab", "laboratorio"), ("dd_informe_recom", "recomendaciones")):
+                self.ajustes.set(k_ajuste, datos.get(k, ""))
+        nombre = f"Informe_QAQC_Diamantina_{datos.get('mes', '')}{datos.get('anio', '')}.docx".replace(" ", "_")
+        ruta = os.path.join(self.proyecto.resultados, nombre)
+        dd_informe.generar(ruta, est, datos, bool(datos.get("graficos", True)), bool(datos.get("anexo", True)))
+        self.proyecto.registrar("Informe Word", ruta)
+        return {"ruta": ruta}
 
     # ------------------------------------------------------------------ exportar
     def exportar(self, excel=True, categorias=(), version="Con cambios"):

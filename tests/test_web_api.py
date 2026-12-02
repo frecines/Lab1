@@ -146,3 +146,71 @@ def test_diamantina_flujo(api, tmp_path):
     assert "no es un número" in api.llamar("parametros_cambios", [form])["error"]
     x = ok(api.llamar("exportar", [True, ["Duplicados"], "Con cambios"]))
     assert any(a.endswith(".xlsx") for a in x["archivos"]) and sum(a.endswith(".png") for a in x["archivos"]) == 15
+
+
+def test_proyecto_portable_mina(api, tmp_path):
+    """Los estandares y los archivos viven dentro del proyecto: copiar la carpeta basta."""
+    import shutil
+    leyes, sec = datos_sinteticos()
+    f_leyes, f_sec = tmp_path / "bd.xlsx", tmp_path / "rep.xlsx"
+    with pd.ExcelWriter(f_leyes) as w:
+        leyes.to_excel(w, sheet_name="General", index=False)
+    with pd.ExcelWriter(f_sec) as w:
+        sec.to_excel(w, sheet_name="LEYES SGS", index=False, startrow=1)
+    ok(api.crear_proyecto("mina", str(tmp_path / "pc1"), "Mi proyecto"))
+    ok(api.llamar("cargar_archivo", ["BD_Leyes", str(f_leyes)]))
+    ok(api.llamar("cargar_archivo", ["Reporte_QAQC", str(f_sec)]))
+    s = ok(api.llamar("std_leer", []))
+    s["estandares"]["STD-13"]["titulo"] = "Estandar editado"
+    ok(api.llamar("std_guardar", [s["estandares"], "qaqc"]))
+    ruta = str(tmp_path / "pc1" / "Mi proyecto")
+    assert os.path.isfile(os.path.join(ruta, "02_Parametros", "estandares.json"))
+    assert os.path.isfile(os.path.join(ruta, "01_Entradas", "01_BD_Leyes", "bd.xlsx"))
+    # "otra PC": copia de la carpeta y una instalacion sin nada previo
+    shutil.copytree(ruta, str(tmp_path / "pc2" / "Mi proyecto"))
+    otra = Api(DialogosPrueba(), Ajustes(str(tmp_path / "otra" / "ajustes.json")))
+    ok(otra.abrir_proyecto(str(tmp_path / "pc2" / "Mi proyecto")))
+    e = ok(otra.llamar("estado", []))
+    assert e["listo"] and e["archivos"]["BD_Leyes"] == "bd.xlsx"
+    assert ok(otra.llamar("std_leer", []))["estandares"]["STD-13"]["titulo"] == "Estandar editado"
+    assert os.path.isfile(os.path.join(str(tmp_path / "pc2" / "Mi proyecto"), "LEEME.txt"))
+
+
+def test_carpetas_de_proyectos_por_modulo(api, tmp_path):
+    inicio = ok(api.inicio())
+    assert inicio["raices"]["mina"] != inicio["raices"]["diamantina"]
+    ok(api.listar_proyectos("mina", str(tmp_path / "a")))
+    ok(api.listar_proyectos("diamantina", str(tmp_path / "b")))
+    inicio = ok(api.inicio())
+    assert inicio["raices"]["mina"] == str(tmp_path / "a") and inicio["raices"]["diamantina"] == str(tmp_path / "b")
+
+
+@pytest.mark.skipif(not DATOS, reason="QAQC_DD_DATOS no definido")
+def test_diamantina_lpd_e_informe(api, tmp_path):
+    ok(api.crear_proyecto("diamantina", str(tmp_path), "D3"))
+    j = lambda *a: os.path.join(DATOS, *a)  # noqa: E731
+    shutil.copy(j("parametros.json"), api._proyecto.ruta_parametros())
+    ok(api.llamar("agregar", ["Batch", [j("BATCH.xlsx")]]))
+    ok(api.llamar("agregar", ["Leyes", sorted(os.path.join(DATOS, "leyes_todas", n) for n in os.listdir(j("leyes_todas")))]))
+    ok(api.llamar("agregar", ["Densidad", [j("BD_KPDI_MUESTRAS_DENSIDAD.xlsx"), j("d783aba7-Dominios_de_Alteracion_MCP_2021.xlsx")]]))
+    # LPD: ley original vs error relativo, filtro por rango y guardado del valor elegido
+    d = ok(api.llamar("lpd_datos", ["Ag", "Duplicado Pulpa", "ninguno", "", ""]))
+    assert d["n"] > 30 and d["puntos"][0]["er"] >= 0 and d["lpd"] == 0.3
+    sub = ok(api.llamar("lpd_datos", ["Ag", "Duplicado Pulpa", "cod", d["rango"]["cod"][0], d["rango"]["cod"][0] + 500]))
+    assert 0 < sub["n"] < d["n"]
+    assert not api.llamar("lpd_guardar", ["Ag", "0,1"])["ok"]            # menor que el LD (0.2)
+    assert ok(api.llamar("lpd_guardar", ["Ag", "0,35"]))["lpd"] == 0.35
+    assert ok(api.llamar("lpd_datos", ["Ag", "Duplicado Pulpa", "ninguno", "", ""]))["lpd"] == 0.35
+    assert ok(api.llamar("parametros", []))["p"]["LPD"]["Ag"] == 0.35
+    # informe Word con el formato del modelo
+    datos = ok(api.llamar("informe_datos", []))
+    datos.update(para="Ing. Prueba", graficos=False, anexo=False, recomendaciones="Reanalizar los estandares")
+    ruta = ok(api.llamar("informe", [datos]))["ruta"]
+    import docx
+    doc = docx.Document(ruta)
+    texto = "\n".join(p.text for p in doc.paragraphs)
+    assert "REPORTE QA/QC" in texto and "RESUMEN" in texto and "4.0 CONCLUSIONES" in texto
+    assert "Reanalizar los estandares" in texto and "[completar]" in texto
+    assert len(doc.tables) == 11 and doc.tables[1].rows[1].cells[4].text.isdigit()
+    assert doc.tables[0].rows[0].cells[1].text == "Ing. Prueba"
+    assert "0.35" in "".join(c.text for r in doc.tables[8].rows for c in r.cells)       # Tabla 6 con el LPD nuevo

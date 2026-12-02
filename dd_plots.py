@@ -175,6 +175,35 @@ def grafico_lpd(fig, er, e, p):
     fig.tight_layout()
 
 
+def grafico_densidad_grupo(fig, df, grupo_col, grupo, nombre, iteracion=2, col="sg"):
+    """SG de las muestras de un solo grupo (alteracion o litologia), con media y bandas ±2SD/±3SD."""
+    import dd_densidad as dd
+    marc = dd.marcar_descartes(df, grupo_col, col, iteracion)
+    s = marc[marc[grupo_col] == grupo].reset_index(drop=True)
+    resumen = dd.resumen_por_iteracion(df, grupo_col, col, iteracion).set_index("grupo")
+    if s.empty or grupo not in resumen.index:
+        return _sin_datos(fig, nombre)
+    r = resumen.loc[grupo]
+    ax = fig.add_subplot(111)
+    x = np.arange(1, len(s) + 1)
+    ok = ~s.descartada.values
+    ax.scatter(x[ok], s[col][ok], s=22, color=AZUL, zorder=3, label="Muestras usadas")
+    if (~ok).any():
+        ax.scatter(x[~ok], s[col][~ok], s=40, color=ROJO, zorder=4, label="Descartadas")
+    ax.axhline(r.Media, color="#111827", linewidth=1.8, label=f"Media = {r.Media:.3f}")
+    if pd.notna(r.SD):
+        ax.axhline(r["+2SD"], color=NARANJA, linestyle="--", linewidth=1.2, label="±2SD")
+        ax.axhline(r["-2SD"], color=NARANJA, linestyle="--", linewidth=1.2)
+        ax.axhline(r["+3SD"], color=ROJO, linestyle=":", linewidth=1.2, label="±3SD")
+        ax.axhline(r["-3SD"], color=ROJO, linestyle=":", linewidth=1.2)
+    ax.set_title(f"{nombre} (N = {int(r['N usado'])})", fontsize=12, pad=12)
+    ax.set_xlabel("Muestra")
+    ax.set_ylabel("SG (g/cm³)")
+    ax.legend(loc="upper right", fontsize=8, ncol=3, frameon=False)
+    _estilo(ax)
+    fig.tight_layout()
+
+
 # ----------------------------------------------------------------- Round Robin
 def grafico_round_robin(fig, d, estandar, e, divisor, unidad):
     titulo = f"Round Robin - {estandar} - {e}"

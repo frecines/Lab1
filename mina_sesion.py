@@ -8,6 +8,7 @@ Es la logica que antes vivia dentro de la ventana Qt; no depende de ninguna inte
 """
 import functools
 import os
+import shutil
 from datetime import datetime
 
 import pandas as pd
@@ -15,6 +16,7 @@ import pandas as pd
 import qaqc_calc as calc
 import qaqc_config as cfg
 import qaqc_estandares as estandares
+import qaqc_proyecto as qp
 import web_util as wu
 
 MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto",
@@ -48,7 +50,7 @@ class Mina:
 
     def __init__(self, proyecto, ajustes):
         self.proyecto, self.ajustes = proyecto, ajustes
-        self.param = estandares.Parametros()
+        self.param = self._estandares_del_proyecto()
         self.bd_ini = self.bd_sec = self.bd_cert = self.bd_rma = None
         self.res = self.reporte_rma = None
         self.archivos = {"BD_Leyes": "", "Reporte_QAQC": "", "Control_Externo": ""}
@@ -58,6 +60,19 @@ class Mina:
         self.cargar_del_proyecto()
 
     # ------------------------------------------------------------- proyecto
+    def _estandares_del_proyecto(self):
+        """Los estandares viven dentro del proyecto (para poder llevarlo a otra PC). Si el
+        proyecto aun no tiene los suyos y hay un estandares.json global (version anterior,
+        junto al .exe), se copia una sola vez como punto de partida."""
+        carpeta = self.proyecto.carpeta(qp.C_PARAMETROS)
+        destino = os.path.join(carpeta, estandares.ARCHIVO)
+        if not os.path.exists(destino):
+            global_ = estandares.Parametros()
+            if os.path.exists(global_.ruta):
+                shutil.copy2(global_.ruta, destino)
+                self.proyecto.registrar("Estandares", "copiados desde " + global_.ruta)
+        return estandares.Parametros(carpeta)
+
     def _registrar(self, texto):
         self.proyecto.registrar("Mina", texto)
 
@@ -343,7 +358,7 @@ class Mina:
 
     def guardar_graficos(self, grupo, clave=None):
         lista = self._lista(grupo, clave)
-        carpeta = self.proyecto.carpeta("Resultados", "Graficos")
+        carpeta = self.proyecto.carpeta(qp.C_RESULTADOS, "Graficos")
         rutas = [wu.guardar_png(dib, tam, os.path.join(carpeta, f"{archivo}.png"))
                  for _, archivo, tam, dib in lista]
         self._registrar(f"{len(rutas)} graficos guardados en {carpeta}")

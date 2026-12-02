@@ -32,7 +32,7 @@ a = Analysis(
     # web/ = interfaz (HTML/CSS/JS). python-docx necesita sus plantillas para el
     # informe Word; include_py_files crea la carpeta docx/parts que usa la ruta
     # "parts/../templates".
-    datas=[("web", "web"), ("Grid.ico", ".")] + collect_data_files("docx", include_py_files=True)
+    datas=[("web", "web"), ("plantillas", "plantillas"), ("Grid.ico", ".")] + collect_data_files("docx", include_py_files=True)
     + collect_data_files("webview"),
     # pandas carga los motores de Excel de forma dinamica; pywebview elige la
     # plataforma (WebView2 en Windows) tambien de forma dinamica.
@@ -43,7 +43,7 @@ a = Analysis(
                    # API de la interfaz, sesiones de cada modulo y motor de perforacion diamantina
                    "app_api", "web_util", "mina_sesion", "dd_sesion", "qaqc_proyecto",
                    "dd_estado", "dd_calc", "dd_leyes", "dd_params", "dd_densidad", "dd_roundrobin",
-                   "dd_plots", "dd_export"],
+                   "dd_plots", "dd_export", "dd_informe"],
     excludes=EXCLUIR,
     noarchive=False,
 )

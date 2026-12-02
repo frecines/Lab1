@@ -1,6 +1,6 @@
 "use strict";
 /* Modulo Perforacion diamantina. */
-const DD = { info: null, graf: { cat: "Duplicados", tipo: 0, elem: "Cu", ver: true }, dens: { grupo: "Alteración", it: 2 }, rr: { std: null, elem: "Cu" }, datos: { batch: "Todos", tipo: "Todos", buscar: "", solo: false } };
+const DD = { info: null, graf: { cat: "Duplicados", tipo: 0, elem: "Cu", ver: true }, lpd: { elem: "Cu", tipo: "Duplicado Pulpa", filtro: "ninguno", desde: "", hasta: "", tabla: false }, dens: { grupo: "Alteración", it: 2 }, rr: { std: null, elem: "Cu" }, datos: { batch: "Todos", tipo: "Todos", buscar: "", solo: false } };
 const DD_CATS = { Duplicados: ["Duplicado de Campo", "Duplicado Grueso (Rechazo)", "Duplicado de Pulpa"], Blancos: ["Blanco Fino", "Blanco Grueso"], Estándares: ["STD Bajo", "STD Medio", "STD Alto"], LPD: [] };
 const DD_ELEM = ["Cu", "Ag", "Mo", "As", "Zn"];
 
@@ -12,7 +12,7 @@ function iniciarDiamantina(info) {
       { nombre: "Proyecto", render: ddProyecto }, { nombre: "Entradas", render: ddEntradas },
       { nombre: "Parámetros", render: ddParametros }, { nombre: "Datos", render: ddDatos },
       { nombre: "Ajustes", render: ddAjustes }, { nombre: "Resultados", render: ddResultados },
-      { nombre: "Gráficos", render: ddGraficos }, { nombre: "Densidad", render: ddDensidad },
+      { nombre: "LPD", render: ddLPD }, { nombre: "Gráficos", render: ddGraficos }, { nombre: "Densidad", render: ddDensidad },
       { nombre: "Round Robin", render: ddRoundRobin }, { nombre: "Exportar", render: ddExportar }],
   });
 }
@@ -78,13 +78,20 @@ function ddParametrosForm(cont, datos) {
   const g_lim = rejilla(["LD", "Máximo", "LPD"], E.map((e) => [e, e]), (e, j) => guardar((f[["LD", "MAX", "LPD"][j]]), e, inp(p[["LD", "MAX", "LPD"][j]][e])));
   const g_dup = rejilla(["Error e (%)", "Factor F"], meta.dup, (t, j) => { f.DUP[t] = f.DUP[t] || []; return (f.DUP[t][j] = inp(p.DUP[t][j])); });
   const g_bv = rejilla(E, meta.std, (t, j, e) => { f.BV[t] = f.BV[t] || {}; return (f.BV[t][e] = inp(p.BV[t][e])); });
+  f.BV2SD = {};
+  const g_2sd = rejilla(E, meta.std, (t, j, e) => { f.BV2SD[t] = f.BV2SD[t] || {}; return (f.BV2SD[t][e] = inp(p.BV2SD[t][e])); });
   const g_bl = h("div", { class: "form" }, meta.blanco.map(([t, n]) => campo(`Factor ${n} (× LPD)`, (f.FC_BLANCO[t] = inp(p.FC_BLANCO[t])))),
     campo("'<x' → factor × LD", (f.FACTOR_MIN = inp(p.FACTOR_MIN))), campo("'>x' → factor × máximo", (f.FACTOR_MAX = inp(p.FACTOR_MAX))));
   f.DENS = { proyecto: inp(p.DENS.proyecto), corte: h("input", { type: "date", value: p.DENS.corte }) };
+  const SEPS = [["auto", "Automático (detectar)"], [",", "Coma ( , )"], [";", "Punto y coma ( ; )"], ["\t", "Tabulación"], ["|", "Barra vertical ( | )"], ["otro", "Otro carácter…"]];
+  const sepActual = p.SEPARADOR || "auto", sepConocido = SEPS.some(([v]) => v === sepActual);
+  f.SEP_SEL = selectorDe(SEPS, sepConocido ? sepActual : "otro", (v) => { f.SEP_OTRO.style.display = v === "otro" ? "" : "none"; });
+  f.SEP_OTRO = h("input", { value: sepConocido ? "" : sepActual, maxLength: 1, placeholder: "carácter", style: { width: "90px", display: sepConocido ? "none" : "" } });
   const g_alc = h("div", { class: "form" }, campo("Batch desde", (f.batch_desde = inp(p.batch_desde))), campo("Batch hasta", (f.batch_hasta = inp(p.batch_hasta))),
     campo("Control externo (dato manual)", (f.control_externo = inp(p.control_externo))), campo("Proyecto de densidad (PROJECT)", f.DENS.proyecto),
     campo("Densidad: labjobs finalizados hasta", f.DENS.corte), campo("Método de análisis (CSV)", (f.METODO = inp(p.METODO))),
-    campo("Método de sobrelímite (CSV)", (f.METODO_SOBRELIMITE = inp(p.METODO_SOBRELIMITE))));
+    campo("Método de sobrelímite (CSV)", (f.METODO_SOBRELIMITE = inp(p.METODO_SOBRELIMITE))),
+    campo("Separador de archivos de texto (CSV/TXT)", h("div", { class: "fila", style: { margin: 0 } }, f.SEP_SEL, f.SEP_OTRO)));
   const g_cols = h("div", { class: "form" }, meta.columnas.map(([k, n]) => campo(n, (f.COLUMNAS_BATCH[k] = inp(p.COLUMNAS_BATCH[k])))));
   const g_tipos = h("div", { class: "form" }, meta.tipos.map(([k, n]) => campo(n, (f.TIPOS[k] = inp(p.TIPOS[k])))));
   const err = h("p", { class: "err" });
@@ -95,7 +102,9 @@ function ddParametrosForm(cont, datos) {
     for (const [t] of meta.dup) o.DUP[t] = f.DUP[t].map(v);
     for (const [t] of meta.std) { o.BV[t] = {}; for (const e of E) o.BV[t][e] = v(f.BV[t][e]); }
     for (const [t] of meta.blanco) o.FC_BLANCO[t] = v(f.FC_BLANCO[t]);
+    o.BV2SD = {}; for (const [t] of meta.std) { o.BV2SD[t] = {}; for (const e of E) o.BV2SD[t][e] = v(f.BV2SD[t][e]); }
     for (const k of ["FACTOR_MIN", "FACTOR_MAX", "batch_desde", "batch_hasta", "control_externo", "METODO", "METODO_SOBRELIMITE"]) o[k] = v(f[k]);
+    o.SEPARADOR = f.SEP_SEL.value === "otro" ? (f.SEP_OTRO.value || "") : f.SEP_SEL.value;
     o.DENS = { proyecto: v(f.DENS.proyecto), corte: v(f.DENS.corte) };
     for (const [k] of meta.columnas) o.COLUMNAS_BATCH[k] = v(f.COLUMNAS_BATCH[k]);
     for (const [k] of meta.tipos) o.TIPOS[k] = v(f.TIPOS[k]);
@@ -119,6 +128,7 @@ function ddParametrosForm(cont, datos) {
     err,
     h("div", { class: "cols dos" }, tarjeta("Límites de detección (%, Ag en g/t)", g_lim), tarjeta("Duplicados (método hiperbólico)", g_dup, h("p", { class: "nota" }, "m = (2+e)/(2−e);  b = LPD × F;  f(x) = √(m²x² + b²)"))),
     h("div", { class: "cols dos" }, tarjeta("Estándares: mejor valor (BV)", g_bv), tarjeta("Blancos y valores fuera de rango", g_bl)),
+    tarjeta("Certificado de los estándares: 2SD del mejor valor (ppm; Ag en g/t) — solo para la Tabla 7 del informe", g_2sd),
     tarjeta("Alcance del informe y datos manuales", g_alc),
     h("div", { class: "cols dos" }, tarjeta("Avanzado: columnas del batch", g_cols), tarjeta("Avanzado: texto de cada tipo (columna QC)", g_tipos)));
 }
@@ -279,14 +289,148 @@ async function ddExportar(cont) {
   const excel = h("input", { type: "checkbox", checked: true });
   const ver = selectorDe(["Con cambios", "Original (sin cambios)", "Ambas versiones"], "Con cambios", () => {});
   const lista = h("div", { class: "lista", style: { maxHeight: "260px" } });
-  anadir(cont, h("h1", null, "Exportar"), h("p", { class: "sub" }, "Destino: " + DD.info.ruta + "/Resultados"),
+  anadir(cont, h("h1", null, "Exportar"), h("p", { class: "sub" }, "Destino: " + DD.info.resultados),
     tarjeta("Qué exportar", h("p", null, h("label", null, excel, " Libro de Excel con todas las tablas (T1–T7, sin ajustes, ajustes, parámetros, Round Robin, datos)")),
       cats.map((c) => h("p", { style: { margin: "4px 0" } }, h("label", null, (marcas[c] = h("input", { type: "checkbox", checked: ["Duplicados", "Blancos", "Estándares"].includes(c) })), " Gráficos PNG: " + c))),
       h("div", { class: "fila", style: { marginTop: "10px" } }, "Versión de los gráficos", ver)),
+    tarjeta("Informe Word (REPORTE QA/QC)", h("p", { class: "nota" }, "Genera el informe con el formato del modelo: resumen, tablas 1 a 7, textos con las cifras calculadas, gráficos, densidad, conclusiones y Anexo 1. Los comentarios que no se pueden deducir de los datos se escriben en el formulario."),
+      h("button", { class: "pri", onclick: ddInforme }, "Generar informe Word…")),
     h("div", { class: "fila" }, h("button", { class: "pri", onclick: async () => {
       const r = await hacer("Exportando (puede tardar unos minutos con muchos gráficos)…", () => llamar("exportar", excel.checked, cats.filter((c) => marcas[c].checked), ver.value));
       if (!r) return;
       anadir(vaciar(lista), r.archivos.map((a) => h("div", { class: "it" }, a)));
       aviso(`Exportado: ${r.archivos.length} archivos en ${r.carpeta}`, "ok", 9000);
-    } }, "Exportar"), h("button", { onclick: () => abrirRuta(DD.info.ruta + "/Resultados") }, "Abrir carpeta de resultados")), lista);
+    } }, "Exportar"), h("button", { onclick: () => abrirRuta(DD.info.resultados) }, "Abrir carpeta de resultados")), lista);
+}
+
+/* ------------------------------------------------------------ LPD */
+async function ddLPD(cont) {
+  cont.className = "pagina fija";
+  const q = DD.lpd;
+  anadir(cont, h("h1", null, "LPD — Límite práctico de detección"),
+    h("p", { class: "sub" }, "Se grafica la ley original de cada duplicado contra su error relativo (ER = |orig − dup| / promedio × 100). A partir del gráfico se busca a mano el LPD (donde el error se estabiliza) y se guarda como parámetro del proyecto."));
+  const sal = h("div", { class: "crece", style: { display: "flex", flexDirection: "column", minHeight: 0 } });
+  const filtros = h("div", { class: "fila" });
+  const desde = h("input", { value: q.desde, style: { width: "130px" }, inputMode: "numeric" }), hasta = h("input", { value: q.hasta, style: { width: "130px" }, inputMode: "numeric" });
+  const elementos = h("div", { class: "tabs", style: { marginBottom: 0 } }, DD_ELEM.map((e) => h("button", { class: e === q.elem ? "sel" : "", onclick: () => { q.elem = e; refrescar(); } }, e)));
+  const TIPOS = [["Duplicado Pulpa", "Duplicado de pulpa"], ["Duplicado Grueso (Rechazo)", "Duplicado grueso (rechazo)"], ["Duplicado Campo (ddh)", "Duplicado de campo"], ["Todos", "Todos los duplicados"]];
+  anadir(filtros, "Tipo", selectorDe(TIPOS, q.tipo, (v) => { q.tipo = v; }),
+    "Filtrar por", selectorDe([["ninguno", "Sin filtro"], ["cod", "Rango de COD_LAB"], ["batch", "Rango de batch"]], q.filtro, (v) => { q.filtro = v; }),
+    "Desde", desde, "Hasta", hasta,
+    h("button", { class: "pri", onclick: calcular }, "Calcular LPD"),
+    h("button", { onclick: () => { q.tabla = !q.tabla; calcular(); } }, q.tabla ? "Ver gráfico" : "Tabla"));
+  anadir(cont, elementos, filtros, sal);
+  async function calcular() {
+    q.desde = desde.value.trim(); q.hasta = hasta.value.trim();
+    const r = await hacer("Calculando…", () => llamar("lpd_datos", q.elem, q.tipo, q.filtro, q.desde, q.hasta));
+    if (!r) return;
+    vaciar(sal);
+    if (r.vacio) return anadir(sal, h("p", { class: "nota" }, "Cargue el batch y las leyes para calcular el LPD."));
+    if (!desde.value && q.filtro !== "ninguno") { const [a, b] = r.rango[q.filtro]; desde.placeholder = a ?? ""; hasta.placeholder = b ?? ""; }
+    const inpLpd = h("input", { value: String(r.lpd), style: { width: "130px" } });
+    const guardar = async () => {
+      const x = await hacer("Guardando…", () => llamar("lpd_guardar", q.elem, inpLpd.value));
+      if (x) { aviso(x.mensaje, "ok", 8000); calcular(); }
+    };
+    const cab = h("div", { class: "fila" }, h("b", null, `LPD — ${q.elem}`), h("span", { class: "nota" }, `LD = ${r.ld} ${r.unidad}`), h("span", { class: "espacio" }), h("span", { class: "nota" }, `N = ${r.n}`));
+    const edit = h("div", { class: "fila" }, "LPD:", inpLpd, h("button", { class: "pri", onclick: guardar }, `Setear LPD para ${q.elem}`),
+      h("span", { class: "nota" }, "Rueda = zoom · arrastrar = mover · doble clic = poner el LPD en ese punto · «Restablecer vista»"));
+    anadir(sal, cab, edit);
+    if (q.tabla) {
+      const t = { cols: ["DDH", "Tipo", "Cód. original", "Cód. duplicado", "Ley orig", "Ley dup", "Ley (prom)", "ER (%)"],
+        filas: r.puntos.map((p) => [p.ddh, p.tipo, p.orig_cod, p.dup_cod, p.ley_o, p.ley_d, +p.ley.toPrecision(5), +p.er.toFixed(2)].map(String)),
+        num: [false, false, false, false, true, true, true, true] };
+      return anadir(sal, h("div", { class: "crece", style: { display: "flex", minHeight: 0 } }, tabla(t)));
+    }
+    const caja = h("div", { class: "crece", style: { position: "relative", minHeight: "240px", flex: "1 1 0" } });
+    anadir(sal, caja);
+    graficoLPD(caja, r, (v) => { inpLpd.value = String(v); });
+  }
+  calcular();
+}
+
+/* Grafico de dispersion con zoom, desplazamiento, linea del LPD y tooltip (canvas) */
+function graficoLPD(caja, r, alElegir) {
+  const cv = h("canvas", { style: { width: "100%", height: "100%", display: "block", background: "var(--panel)", border: "1px solid var(--borde)", borderRadius: "8px", cursor: "crosshair" } });
+  const reset = h("button", { class: "chico", style: { position: "absolute", right: "10px", top: "10px" }, onclick: () => { vista = inicial(); dibujar(); } }, "Restablecer vista");
+  anadir(caja, cv, reset);
+  const P = r.puntos;
+  const maxX = Math.max(r.lpd * 1.5, ...P.map((p) => p.ley), 1e-9), maxY = Math.max(...P.map((p) => p.er), 5);
+  const inicial = () => ({ x0: -maxX * 0.02, x1: maxX * 1.05, y0: -maxY * 0.03, y1: maxY * 1.1 });
+  let vista = inicial(), tip = null, hover = -1, arrastre = null, W = 0, Hh = 0;
+  const M = { l: 62, r: 18, t: 14, b: 46 };
+  const sx = (x) => M.l + ((x - vista.x0) / (vista.x1 - vista.x0)) * (W - M.l - M.r);
+  const sy = (y) => Hh - M.b - ((y - vista.y0) / (vista.y1 - vista.y0)) * (Hh - M.t - M.b);
+  const ix = (px) => vista.x0 + ((px - M.l) / (W - M.l - M.r)) * (vista.x1 - vista.x0);
+  const iy = (py) => vista.y0 + ((Hh - M.b - py) / (Hh - M.t - M.b)) * (vista.y1 - vista.y0);
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  function pasos(a, b) { const n = 8, bruto = (b - a) / n, mag = Math.pow(10, Math.floor(Math.log10(bruto))), f = bruto / mag; const paso = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * mag; const t = []; for (let v = Math.ceil(a / paso) * paso; v <= b; v += paso) t.push(+v.toPrecision(10)); return t; }
+  function dibujar() {
+    const dpr = window.devicePixelRatio || 1, rect = cv.getBoundingClientRect();
+    W = rect.width; Hh = rect.height; cv.width = W * dpr; cv.height = Hh * dpr;
+    const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, Hh);
+    c.font = "12px Segoe UI, Arial"; c.fillStyle = css("--suave"); c.strokeStyle = css("--borde"); c.lineWidth = 1;
+    for (const v of pasos(vista.x0, vista.x1)) { const x = sx(v); c.beginPath(); c.moveTo(x, M.t); c.lineTo(x, Hh - M.b); c.stroke(); c.textAlign = "center"; c.fillText(String(v), x, Hh - M.b + 16); }
+    for (const v of pasos(vista.y0, vista.y1)) { const y = sy(v); c.beginPath(); c.moveTo(M.l, y); c.lineTo(W - M.r, y); c.stroke(); c.textAlign = "right"; c.fillText(String(v), M.l - 6, y + 4); }
+    c.fillStyle = css("--texto"); c.textAlign = "center"; c.fillText(`Ley original ${DD.lpd.elem} (${r.unidad})`, (M.l + W - M.r) / 2, Hh - 8);
+    c.save(); c.translate(15, (M.t + Hh - M.b) / 2); c.rotate(-Math.PI / 2); c.fillText("Error relativo (%)", 0, 0); c.restore();
+    c.save(); c.beginPath(); c.rect(M.l, M.t, W - M.l - M.r, Hh - M.t - M.b); c.clip();
+    const xl = sx(r.ld); c.strokeStyle = "#888"; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(xl, M.t); c.lineTo(xl, Hh - M.b); c.stroke(); c.setLineDash([]);
+    const xp = sx(parseFloat(String(r.lpd))); c.strokeStyle = "#E03131"; c.lineWidth = 2.5; c.beginPath(); c.moveTo(xp, M.t); c.lineTo(xp, Hh - M.b); c.stroke(); c.lineWidth = 1;
+    P.forEach((p, i) => { c.beginPath(); c.arc(sx(p.ley_o), sy(p.er), i === hover ? 6.5 : 4.5, 0, 7); c.fillStyle = i === hover ? "#FFD43B" : "#2F6FB0"; c.fill(); if (i === hover) { c.strokeStyle = "#111"; c.stroke(); } });
+    c.restore();
+    c.strokeStyle = css("--borde"); c.strokeRect(M.l, M.t, W - M.l - M.r, Hh - M.t - M.b);
+    if (hover >= 0) {
+      const p = P[hover], lin = [`DDH: ${p.ddh}`, `Orig: ${p.orig_cod}`, `Dup: ${p.dup_cod}`, `Ley orig: ${p.ley_o}`, `Ley dup: ${p.ley_d}`, `Ley: ${+p.ley.toPrecision(5)}`, `ER%: ${p.er.toFixed(2)}`];
+      const ancho = 150, alto = lin.length * 17 + 12; let tx = sx(p.ley_o) + 12, ty = sy(p.er) - alto / 2;
+      if (tx + ancho > W) tx = sx(p.ley_o) - ancho - 12; ty = Math.max(4, Math.min(ty, Hh - alto - 4));
+      c.fillStyle = "#fffbe6"; c.strokeStyle = "#333"; c.fillRect(tx, ty, ancho, alto); c.strokeRect(tx, ty, ancho, alto);
+      c.fillStyle = "#111"; c.textAlign = "left"; lin.forEach((t, k) => c.fillText(t, tx + 8, ty + 18 + k * 17));
+    }
+  }
+  const pos = (ev) => { const b = cv.getBoundingClientRect(); return [ev.clientX - b.left, ev.clientY - b.top]; };
+  cv.addEventListener("mousemove", (ev) => {
+    const [mx, my] = pos(ev);
+    if (arrastre) { const dx = ix(mx) - ix(arrastre[0]), dy = iy(my) - iy(arrastre[1]); vista = { x0: arrastre[2].x0 - dx, x1: arrastre[2].x1 - dx, y0: arrastre[2].y0 - dy, y1: arrastre[2].y1 - dy }; arrastre = [arrastre[0], arrastre[1], arrastre[2]]; return dibujar(); }
+    let mejor = -1, dm = 144; P.forEach((p, i) => { const d = (sx(p.ley_o) - mx) ** 2 + (sy(p.er) - my) ** 2; if (d < dm) { dm = d; mejor = i; } });
+    if (mejor !== hover) { hover = mejor; dibujar(); }
+  });
+  cv.addEventListener("mousedown", (ev) => { const [mx, my] = pos(ev); arrastre = [mx, my, { ...vista }]; });
+  window.addEventListener("mouseup", () => { arrastre = null; });
+  cv.addEventListener("wheel", (ev) => {
+    ev.preventDefault(); const [mx, my] = pos(ev), k = ev.deltaY < 0 ? 0.85 : 1 / 0.85, cx = ix(mx), cy = iy(my);
+    vista = { x0: cx - (cx - vista.x0) * k, x1: cx + (vista.x1 - cx) * k, y0: cy - (cy - vista.y0) * k, y1: cy + (vista.y1 - cy) * k }; dibujar();
+  }, { passive: false });
+  cv.addEventListener("dblclick", (ev) => { const [mx] = pos(ev); const v = +ix(mx).toPrecision(3); if (v > 0) { r.lpd = v; alElegir(v); dibujar(); } });
+  new ResizeObserver(dibujar).observe(caja);
+  setTimeout(dibujar, 0);
+}
+
+/* ------------------------------------------------------------ informe Word */
+async function ddInforme() {
+  const d = await hacer("", () => llamar("informe_datos"));
+  if (!d) return;
+  const f = {};
+  const txt = (k, etiqueta, ayuda) => [h("label", null, etiqueta), h("div", null, (f[k] = h("input", { value: d[k] ?? "", style: { width: "100%" } })), ayuda ? h("div", { class: "nota" }, ayuda) : null)];
+  const area = (k, etiqueta, ayuda) => [h("label", { style: { alignSelf: "start", paddingTop: "6px" } }, etiqueta), h("div", null, (f[k] = h("textarea", { rows: 3, style: { width: "100%" } }, d[k] ?? "")), ayuda ? h("div", { class: "nota" }, ayuda) : null)];
+  const graficos = h("input", { type: "checkbox", checked: d.graficos }), anexo = h("input", { type: "checkbox", checked: d.anexo });
+  const cuerpo = h("div", null,
+    h("p", { class: "nota" }, "Evaluación: " + d.resumen + ". Lo que deje vacío aparecerá como «[completar]» en el Word. Las fechas pueden escribirse como 02/10/2026."),
+    h("h2", null, "Memo"), h("div", { class: "form" }, txt("para", "Para:"), txt("de", "De:"), txt("fecha", "Fecha del memo:"), txt("asunto", "Asunto:"), txt("mes", "Mes del informe:"), txt("anio", "Año:")),
+    h("h2", { style: { marginTop: "14px" } }, "Resumen (envíos y recepción)"), h("div", { class: "form" },
+      txt("laboratorio", "Laboratorio:"), txt("fecha_inicio_envios", "Envíos desde:"), txt("fecha_cierre", "Fecha de cierre:"), txt("muestras_enviadas", "Muestras enviadas:"),
+      txt("batches_enviados", "Batches enviados:"), txt("muestras_con_controles_lab", "Muestras incl. controles del laboratorio:"),
+      txt("batches_recibidos", "Batches con resultados:"), txt("muestras_recibidas", "Muestras con resultados (total):"),
+      txt("informe_ordinal", "Este informe es el:", "ej. segundo (déjelo vacío si es el primero)"), txt("batches_previos", "Batches del informe anterior:", "ej. 01 al 18"), txt("fecha_previa", "Recibidos hasta:")),
+    h("h2", { style: { marginTop: "14px" } }, "Comentarios (se insertan tal cual)"), h("div", { class: "form" },
+      area("obs_precision", "Precisión:", "causas, anomalías observadas…"), area("obs_exactitud", "Exactitud:"), area("obs_contaminacion", "Contaminación:"),
+      txt("metodo_densidad", "Método de densidad:"), area("recomendaciones", "Recomendaciones:", "una por línea; se agregan como viñetas al final de las conclusiones")),
+    h("p", { style: { marginTop: "12px" } }, h("label", null, graficos, " Incluir los gráficos (duplicados, estándares, blancos y densidad)")),
+    h("p", null, h("label", null, anexo, " Incluir el Anexo 1 (densidad por alteración)")));
+  const m = abrirModal({ titulo: "Informe Word — perforación diamantina", cuerpo, clase: "ancho", botones: [{ texto: "Cancelar", valor: null }, { texto: "Generar", primario: true, accion: (c) => c(true) }] });
+  if (!await m.promesa) return;
+  const datos = Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value]));
+  datos.graficos = graficos.checked; datos.anexo = anexo.checked;
+  const r = await hacer("Generando el informe Word (puede tardar un minuto)…", () => llamar("informe", datos));
+  if (r && await confirmar("Informe generado", `Se generó el informe:\n${r.ruta}\n\n¿Abrirlo ahora?`, "Abrir")) abrirRuta(r.ruta);
 }

@@ -17,6 +17,7 @@ import web_util as wu
 
 ARCHIVO_ERRORES = os.path.join(os.path.expanduser("~"), "QAQC_errores.log")
 FILTROS = {"excel": ("Archivos Excel (*.xlsx;*.xlsm;*.xls)",), "csv": ("Archivos CSV (*.csv)",),
+           "tabla": ("Archivos de datos (*.csv;*.txt;*.tsv;*.xlsx;*.xlsm;*.xls)", "Todos los archivos (*.*)"),
            "json": ("JSON (*.json)",), "todos": ("Todos los archivos (*.*)",)}
 
 
@@ -43,8 +44,13 @@ class Ajustes:
             pass
 
 
-def carpeta_por_defecto():
-    return os.path.join(os.path.expanduser("~"), "Documents", "Proyectos QAQC")
+SUBCARPETA_MODO = {"mina": "Mina", "diamantina": "Perforacion diamantina"}
+
+
+def carpeta_por_defecto(modo=None):
+    """Cada modulo tiene su propia carpeta de proyectos (Proyectos QAQC/Mina, .../Perforacion diamantina)."""
+    base = os.path.join(os.path.expanduser("~"), "Documents", "Proyectos QAQC")
+    return os.path.join(base, SUBCARPETA_MODO[modo]) if modo in SUBCARPETA_MODO else base
 
 
 def seguro(funcion):
@@ -110,7 +116,7 @@ class Api:
     @seguro
     def inicio(self):
         return {"tema": self._ajustes.get("tema", "claro"),
-                "raiz": self._ajustes.get("raiz", carpeta_por_defecto()),
+                "raices": {m: self._ajustes.get("raiz_" + m, carpeta_por_defecto(m)) for m in qp.MODOS},
                 "modos": [{"clave": k, "titulo": v["titulo"], "subtitulo": v["subtitulo"]}
                           for k, v in qp.MODOS.items()]}
 
@@ -120,8 +126,8 @@ class Api:
 
     @seguro
     def listar_proyectos(self, modo, raiz):
-        raiz = (raiz or "").strip() or carpeta_por_defecto()
-        self._ajustes.set("raiz", raiz)
+        raiz = (raiz or "").strip() or carpeta_por_defecto(modo)
+        self._ajustes.set("raiz_" + modo, raiz)
         out = []
         for p in qp.Proyecto.listar(raiz, modo):
             entradas = p.resumen_entradas()
@@ -133,10 +139,10 @@ class Api:
 
     @seguro
     def crear_proyecto(self, modo, raiz, nombre):
-        raiz = (raiz or "").strip() or carpeta_por_defecto()
+        raiz = (raiz or "").strip() or carpeta_por_defecto(modo)
         os.makedirs(raiz, exist_ok=True)
         proyecto = qp.Proyecto.crear(raiz, nombre, modo)
-        self._ajustes.set("raiz", raiz)
+        self._ajustes.set("raiz_" + modo, raiz)
         return self._abrir(proyecto)
 
     @seguro
@@ -153,6 +159,7 @@ class Api:
                 from dd_sesion import Diamantina
                 self._sesion = Diamantina(proyecto, self._ajustes)
         return {"modo": proyecto.modo, "nombre": proyecto.nombre, "ruta": proyecto.ruta,
+                "resultados": proyecto.resultados,
                 "titulo": qp.MODOS[proyecto.modo]["titulo"]}
 
     @seguro

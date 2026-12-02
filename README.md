@@ -10,28 +10,46 @@ Python (pandas + matplotlib).
 
 ## Pantalla de inicio y proyectos
 
-Al abrir la aplicación aparecen **dos botones**: *Operación mina* (blastholes, el módulo
-original) y *Perforación diamantina* (campañas de sondajes). Luego se elige la **carpeta de
-proyectos** (se recuerda) y se abre o crea un proyecto. Cada proyecto es una carpeta:
+Al abrir la aplicación aparecen **dos botones**: *Operación mina* (blastholes) y *Perforación
+diamantina* (campañas de sondajes). Cada módulo tiene **su propia carpeta de proyectos**
+(se recuerda; por defecto `Documentos\Proyectos QAQC\Mina` y `...\Perforacion diamantina`).
+Cada proyecto es una carpeta ordenada y numerada, con un `LEEME.txt` que explica su contenido:
 
 ```
 <Carpeta de proyectos>/<Nombre>/
-    proyecto.json   Entradas/<tipo>/   Parametros/   Bitacora/   Resultados/   actividad.log
+    LEEME.txt   proyecto.json   actividad.log
+    01_Entradas/   01_BD_Leyes, 02_Reporte_QAQC, 03_Control_Externo          (mina)
+                   01_Batch, 02_Leyes_laboratorio, 03_Densidad_y_leyendas, 04_Round_Robin   (diamantina)
+    02_Parametros/ estandares.json (mina) · parametros.json, manual.json (diamantina)
+    03_Bitacora/   ajustes_bitacora.csv (diamantina)
+    04_Resultados/ Excel, Graficos/ (PNG), informes Word
 ```
 
-Los archivos que se cargan se **copian** a `Entradas/` (el original no se toca) y la
-aplicación siempre importa desde esa carpeta; al reabrir el proyecto se cargan solos.
-Entradas mina: `BD_Leyes`, `Reporte_QAQC`, `Control_Externo`. Entradas diamantina: `Batch`,
-`Leyes` (CSV del laboratorio), `Densidad` (+ leyendas), `RoundRobin`. Los resultados van a
-`Resultados/`. *Cambiar proyecto / módulo* vuelve al inicio.
+**El proyecto es portable**: todo lo que necesita está dentro de la carpeta (archivos de entrada,
+parámetros, estándares, bitácora, historial). Para trabajar en otra PC se copia la carpeta completa
+y se abre desde el mismo módulo. Los archivos que se cargan se **copian** a `01_Entradas/` (el
+original no se toca) y la aplicación siempre importa desde esa copia; al reabrir el proyecto se
+cargan solos. *Cambiar proyecto / módulo* vuelve al inicio. Los proyectos de versiones anteriores se
+renombran a este orden al abrirlos.
 
 ### Perforación diamantina
-Pasos: Proyecto → Entradas → Parámetros → Datos → Ajustes → Resultados → Gráficos →
+Pasos: Proyecto → Entradas → Parámetros → Datos → Ajustes → Resultados → LPD → Gráficos →
 Densidad → Round Robin → Exportar. Calcula duplicados (hipérbola), blancos, estándares
 (banderas ±2SD/±3SD/consecutivos), ratio de inserción, LD/LPD y densidad (±3SD iterativo).
-Los ajustes (omitir, intercambiar, cambiar control) se guardan en una **bitácora** con
-justificación y nunca modifican el dato crudo: se compara «Original» vs «Con cambios».
-Pruebas de regresión con datos reales: `QAQC_DD_DATOS=<carpeta datos> python -m pytest tests`
+- **Archivos de laboratorio** en CSV, TXT, XLSX o XLS (también el batch). El **separador** se detecta
+  solo o se fija en *Parámetros* (coma, punto y coma, tabulación, barra vertical u otro carácter); se
+  aceptan números con coma decimal.
+- **LPD**: gráfico interactivo de la ley original contra el error relativo (filtro por rango de
+  `COD_LAB` o de batch, zoom, arrastre, tooltip con DDH y códigos). Se busca el LPD a mano y se guarda
+  con *Setear LPD*, que actualiza los parámetros y recalcula. Los valores iniciales son los del
+  informe y se pueden editar.
+- **Ajustes (bitácora)**: omitir / intercambiar / cambiar control, con justificación; el dato crudo
+  nunca se modifica («Original» vs «Con cambios»). Round Robin y estado de certificado se marcan a mano.
+- **Informe Word** (*Exportar*): usa el formato del modelo (`plantillas/informe_diamantina.docx`, el
+  informe de setiembre 2026 sin imágenes): memo, resumen, tablas 1 a 7, textos con las cifras
+  calculadas, gráficos, densidad, conclusiones y Anexo 1. Lo que no se deduce de los datos (envíos,
+  causas, recomendaciones) se escribe en el formulario; lo que queda vacío aparece como «[completar]».
+Pruebas con datos reales: `QAQC_DD_DATOS=<carpeta datos> python -m pytest tests`
 (sin la variable se omiten solo esas pruebas).
 
 ## Uso (módulo mina)
@@ -138,8 +156,8 @@ Umbrales en `qaqc_config.py` (`UMBRAL_CV_ESTANDAR`, `UMBRAL_CV_INDICATIVO`).
 5. Opcional, pruebas automáticas: `pip install pytest` y `python -m pytest tests`
    (con `QAQC_DD_DATOS=<carpeta datos>` también las de datos reales de diamantina).
 
-Los estándares de mina (`estandares.json`, `historial_estandares.csv`) se crean junto al
-código; el `.exe` usa los de su propia carpeta. Las preferencias (carpeta de proyectos,
+Los estándares de mina (`estandares.json`, `historial_estandares.csv`) ahora se guardan dentro de
+`02_Parametros` de cada proyecto (si el proyecto no tiene, se copian una vez los de la versión anterior). Las preferencias (carpeta de proyectos,
 tema) se guardan en `%APPDATA%\ModuloQAQC\ajustes.json`.
 
 ## Ejecutable (PyInstaller)
@@ -183,7 +201,7 @@ debe compilarse en Windows.
 | `web/` | Interfaz: `index.html`, `app.css`, `nucleo.js` (componentes), `inicio.js` (módulo y proyecto), `mina.js`, `diamantina.js` |
 | `app_api.py` | API que llama la interfaz: proyectos, diálogos de archivo y sesión del módulo abierto |
 | `web_util.py` | DataFrame → tabla JSON, figura matplotlib → PNG con puntos para tooltips |
-| `qaqc_proyecto.py` | Carpeta de proyecto (`Entradas/`, `Parametros/`, `Bitacora/`, `Resultados/`, `actividad.log`) |
+| `qaqc_proyecto.py` | Carpeta de proyecto numerada (`01_Entradas`…`04_Resultados`, `LEEME.txt`, `actividad.log`) |
 | `mina_sesion.py` | Módulo mina: importación, procesamiento, gráficos, control externo, informe |
 | `qaqc_calc.py` | Lectura, unión, cálculos y reportes de mina (sin interfaz, se puede usar desde scripts) |
 | `qaqc_plots.py` | Gráficos de mina (una función por tipo) |
@@ -192,7 +210,8 @@ debe compilarse en Windows.
 | `qaqc_informe.py` | Informe mensual en Word (python-docx) |
 | `dd_sesion.py`, `dd_estado.py` | Módulo diamantina: lo que usa cada pantalla / carga del proyecto |
 | `dd_params.py`, `dd_leyes.py`, `dd_calc.py`, `dd_densidad.py`, `dd_roundrobin.py` | Motor de diamantina (parámetros, CSV del laboratorio, cálculos, densidad, Round Robin) |
-| `dd_plots.py`, `dd_export.py` | Gráficos y exportación (Excel/PNG) de diamantina |
+| `dd_plots.py`, `dd_export.py`, `dd_informe.py` | Gráficos, exportación (Excel/PNG) e informe Word de diamantina |
+| `plantillas/` | `informe_diamantina.docx`: modelo del informe (estilos, encabezado, tablas) |
 | `Grid.ico` | Icono del ejecutable |
 | `qaqc.spec`, `build_exe.bat` | Compilación con PyInstaller |
 | `tests/` | Pruebas: `test_qaqc.py` (mina), `test_diamantina.py` (motor), `test_web_api.py` (API); `servidor_dev.py` sirve la interfaz en un navegador para pruebas |

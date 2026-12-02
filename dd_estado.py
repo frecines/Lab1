@@ -16,13 +16,14 @@ import dd_params as dp
 import dd_roundrobin as rrm
 
 EXTENSIONES_EXCEL = (".xlsx", ".xlsm", ".xls")
+EXTENSIONES_BATCH = dl.EXT_TABLA        # el batch puede venir en Excel o en texto
 PREFIJO_AVISO_CALCULO = "\u2009"      # marca invisible: avisos que se regeneran al recalcular
 COLUMNAS_USADAS = ["HOLE_NUMBER", "SAMPLE_NUMBER", "depth_from", "depth_to", "LITO", "ALTER",
                    "LabjobNo", "FIN_LAB", "SpG"]
 
 
-def _excel_reciente(proyecto, tipo):
-    lista = [f for f in proyecto.archivos(tipo) if f.lower().endswith(EXTENSIONES_EXCEL)]
+def _excel_reciente(proyecto, tipo, extensiones=EXTENSIONES_EXCEL):
+    lista = [f for f in proyecto.archivos(tipo) if f.lower().endswith(extensiones)]
     return max(lista, key=os.path.getmtime) if lista else None
 
 
@@ -59,9 +60,9 @@ class Estado:
 
         archivos = dl.listar_leyes(pr.entradas("Leyes"))
         self.archivos_leyes = dl.resumen_archivos(
-            [f for f in pr.archivos("Leyes") if f.lower().endswith(".csv")])
-        batch_ruta = _excel_reciente(pr, "Batch")
-        if len([f for f in pr.archivos("Batch") if f.lower().endswith(EXTENSIONES_EXCEL)]) > 1:
+            [f for f in pr.archivos("Leyes") if dl.es_tabla(f)], self.p.get("SEPARADOR", "auto"))
+        batch_ruta = _excel_reciente(pr, "Batch", EXTENSIONES_BATCH)
+        if len([f for f in pr.archivos("Batch") if f.lower().endswith(EXTENSIONES_BATCH)]) > 1:
             self.avisos.append(f"Hay varios batch en el proyecto; se usa el mas reciente: "
                                f"{os.path.basename(batch_ruta)}.")
         if not batch_ruta:

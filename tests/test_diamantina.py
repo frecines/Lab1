@@ -96,7 +96,7 @@ def test_clasificar_archivos():
     c = dl.clasificar_archivo
     assert c("PELIM2601371.csv") == "leyes" and c("PELIM2601160.CSV") == "leyes"
     assert c("PELIM2601371.r.csv") == "reanalisis" and c("CMACSV.csv") == "excluido"
-    assert c("PELIM2601514_Subjob.CSV") == "excluido" and c("notas.txt") == "otro"
+    assert c("PELIM2601514_Subjob.CSV") == "excluido" and c("foto.png") == "otro"
     assert c("PELIM2601090#U00a0.csv") == "leyes"
     assert dl.limpiar_nombre("PELIM2601090#U00a0.csv") == "PELIM2601090.csv"
     assert dl.limpiar_nombre("PELIM2601153 .CSV") == "PELIM2601153.csv"
@@ -215,13 +215,15 @@ def test_proyecto(tmp_path):
     os.makedirs(raiz)
     p = qp.Proyecto.crear(raiz, "MREDP: Setiembre/2026", "diamantina")
     assert p.nombre == "MREDP: Setiembre/2026" and os.path.basename(p.ruta) == "MREDP_ Setiembre_2026"
-    for sub in ("Entradas/Batch", "Entradas/Leyes", "Entradas/Densidad", "Entradas/RoundRobin",
-                "Parametros", "Bitacora", "Resultados"):
+    for sub in ("01_Entradas/01_Batch", "01_Entradas/02_Leyes_laboratorio", "01_Entradas/03_Densidad_y_leyendas",
+                "01_Entradas/04_Round_Robin", "02_Parametros", "03_Bitacora", "04_Resultados"):
         assert os.path.isdir(os.path.join(p.ruta, *sub.split("/")))
+    leeme = open(os.path.join(p.ruta, "LEEME.txt"), encoding="utf-8-sig").read()
+    assert "01_Entradas" in leeme and "03_Bitacora" in leeme and "MREDP: Setiembre/2026" in leeme
     with pytest.raises(qp.ErrorProyecto):
         qp.Proyecto.crear(raiz, "MREDP: Setiembre/2026", "diamantina")        # ya existe
     mina = qp.Proyecto.crear(raiz, "Mina enero", "mina")
-    assert os.path.isdir(os.path.join(mina.ruta, "Entradas", "BD_Leyes"))
+    assert os.path.isdir(os.path.join(mina.ruta, "01_Entradas", "01_BD_Leyes"))
     assert [x.nombre for x in qp.Proyecto.listar(raiz, "mina")] == ["Mina enero"]
     assert len(qp.Proyecto.listar(raiz)) == 2
     origen = tmp_path / "PELIM2601090#U00a0.csv"
@@ -237,6 +239,56 @@ def test_proyecto(tmp_path):
         p.entradas("BD_Leyes")                                           # no es de este modulo
     with pytest.raises(qp.ErrorProyecto):
         qp.Proyecto(str(tmp_path))
+
+
+def test_proyecto_antiguo_se_migra(tmp_path):
+    """Un proyecto con los nombres de carpeta de la version anterior se renombra al abrirlo."""
+    p = qp.Proyecto.crear(str(tmp_path), "Viejo", "diamantina")
+    for nuevo, viejo in (("01_Entradas", "Entradas"), ("02_Parametros", "Parametros"), ("04_Resultados", "Resultados")):
+        os.rename(os.path.join(p.ruta, nuevo), os.path.join(p.ruta, viejo))
+    os.rename(os.path.join(p.ruta, "Entradas", "02_Leyes_laboratorio"), os.path.join(p.ruta, "Entradas", "Leyes"))
+    os.remove(os.path.join(p.ruta, "LEEME.txt"))
+    (tmp_path / "Viejo" / "Entradas" / "Leyes" / "a.csv").write_text("x")
+    q = qp.Proyecto(p.ruta)
+    assert os.path.isfile(os.path.join(q.ruta, "01_Entradas", "02_Leyes_laboratorio", "a.csv"))
+    assert os.path.isfile(os.path.join(q.ruta, "LEEME.txt")) and not os.path.exists(os.path.join(q.ruta, "Entradas"))
+
+
+def test_leyes_en_distintos_formatos_y_separadores(tmp_path):
+    """El mismo archivo del laboratorio en CSV (, ; tab |), TXT y Excel da los mismos valores."""
+    filas = [("26204041", "0.156", "<0.2", "0.0005", "0.004", "0.02", "0.15"),
+             ("26204042", "0.223", "1.5", "0.0011", "0.006", "0.03", ">30"),
+             ("26204043", "1.2", "3.5", "<0.0005", "0.001", "0.0123", "1.5")]
+    base = tmp_path / "base.csv"
+    _csv_lab(base, filas)
+    esperado = dl.cargar_leyes([str(base)], dp.normalizar({}))
+    lineas = dl._decodificar(str(base)).splitlines()
+    import csv
+    celdas = list(csv.reader(lineas))
+    variantes = []
+    for nombre, sep in (("pc.csv", ";"), ("tab.txt", "\t"), ("barra.csv", "|")):
+        ruta = tmp_path / nombre
+        # coma decimal solo cuando el separador no es la coma
+        with open(ruta, "w", newline="", encoding="utf-8-sig") as f:
+            csv.writer(f, delimiter=sep).writerows([[c.replace(".", ",") if nombre == "pc.csv" and c.replace(".", "", 1).isdigit() else c for c in r] for r in celdas])
+        variantes.append(ruta)
+    xl = tmp_path / "excel.xlsx"
+    pd.DataFrame([[(float(c) if c.replace(".", "", 1).replace("-", "", 1).isdigit() and len(c) < 8 else c) for c in r] for r in celdas]).to_excel(
+        xl, header=False, index=False)
+    variantes.append(xl)
+    for ruta in variantes:
+        got = dl.cargar_leyes([str(ruta)], dp.normalizar({}))
+        assert list(got.COD_LAB) == list(esperado.COD_LAB), ruta.name
+        for e in dp.ELEM:
+            assert np.allclose(got[e].fillna(-1), esperado[e].fillna(-1)), (ruta.name, e)
+            assert list(got[e + "_flag"]) == list(esperado[e + "_flag"]), (ruta.name, e)
+        assert dl.clasificar_archivo(ruta.name) == "leyes"
+    assert dl.clasificar_archivo("PELIM2601514.r.xlsx") == "reanalisis"
+    assert dl.detectar_separador("a;b;c\n1,5;2;3\n") == ";"
+    # separador indicado a mano
+    got = dl.cargar_leyes([str(variantes[0])], dict(dp.normalizar({}), SEPARADOR=";"))
+    assert len(got) == 3
+    assert "separador" in str(pytest.raises(dp.ErrorParametros, dp.validar, dict(dp.normalizar({}), SEPARADOR=";;")).value).lower()
 
 
 def test_graficos_y_excel(tmp_path):
