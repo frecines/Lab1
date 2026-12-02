@@ -37,7 +37,11 @@ a = Analysis(
     # pandas carga los motores de Excel de forma dinamica
     hiddenimports=["python_calamine", "openpyxl", "xlsxwriter",
                    "matplotlib.backends.backend_qt5agg", "qaqc_plots",
-                   "qaqc_dialogo_estandares", "qaqc_informe", "docx"],
+                   "qaqc_dialogo_estandares", "qaqc_informe", "docx",
+                   # modulo de perforacion diamantina, proyectos y lanzador
+                   "qaqc_launcher", "qaqc_proyecto", "qaqc_ui_comun", "dd_window",
+                   "dd_paginas_a", "dd_paginas_b", "dd_estado", "dd_calc", "dd_leyes",
+                   "dd_params", "dd_densidad", "dd_roundrobin", "dd_plots", "dd_export"],
     excludes=EXCLUIR,
     noarchive=False,
 )

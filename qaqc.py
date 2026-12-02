@@ -26,7 +26,7 @@ for _flujo in ("stdout", "stderr"):
 
 from PyQt5 import QtWidgets  # noqa: E402
 from PyQt5.QtCore import (QObject, QRegularExpression, QRunnable, QSettings,  # noqa: E402
-                          Qt, QThreadPool, QUrl, pyqtSignal)
+                          Qt, QThreadPool, QTimer, QUrl, pyqtSignal)
 from PyQt5.QtGui import (QBrush, QColor, QDesktopServices, QFont,  # noqa: E402
                          QRegularExpressionValidator)
 from PyQt5.QtWidgets import (QApplication, QCompleter, QFileDialog,  # noqa: E402
@@ -37,6 +37,7 @@ import pandas as pd  # noqa: E402
 import qaqc_calc as calc  # noqa: E402
 import qaqc_config as cfg  # noqa: E402
 import qaqc_estandares as estandares  # noqa: E402
+from qaqc_proyecto import ErrorProyecto  # noqa: E402
 
 # matplotlib y los graficos se importan recien al abrir el primer grafico
 # (_modulos_graficos): asi la ventana principal abre ~0.8 s antes.
@@ -146,12 +147,15 @@ class VentanaGraficos(QtWidgets.QWidget):
 
 
 class MyApp(QMainWindow, Ui_MainWindow):
-    def __init__(self):
+    cambiar_proyecto = pyqtSignal()        # volver al selector de modulo/proyecto
+
+    def __init__(self, proyecto=None):
         super().__init__()
         self.setupUi(self)
+        self.proyecto = proyecto
         self.bd_ini = self.bd_sec = self.bd_cert = self.bd_rma = None
         self.res = self.reporte_rma = None
-        self.carpeta_salida = None
+        self.carpeta_salida = proyecto.resultados if proyecto else None
 
         validador = QRegularExpressionValidator(QRegularExpression(r"\d*"), self)
         self.Vmin.setValidator(validador)
@@ -222,7 +226,10 @@ class MyApp(QMainWindow, Ui_MainWindow):
             self.log(self.param.aviso, error=True)
         self.log(f"Estandares cargados ({', '.join(self.param.estandares)}) - "
                  f"actualizados: {self.param.actualizado}.")
-        self.log("Seleccione la BD de Leyes para comenzar.")
+        if proyecto:
+            self._preparar_proyecto()
+        else:
+            self.log("Seleccione la BD de Leyes para comenzar.")
 
     # ------------------------------------------------------------ utilidades
     def log(self, mensaje, error=False):
@@ -231,6 +238,8 @@ class MyApp(QMainWindow, Ui_MainWindow):
         self.Log.appendHtml(f'<span style="color:gray">{hora}</span> '
                             f'<span style="color:{color}">{mensaje}</span>')
         self.statusbar.showMessage(mensaje, 8000)
+        if self.proyecto and not mensaje.startswith("Seleccione"):
+            self.proyecto.registrar("Error" if error else "Mina", mensaje)
 
     def mostrar_error(self, titulo, error, detalle=""):
         mensaje = str(error)
@@ -301,9 +310,39 @@ class MyApp(QMainWindow, Ui_MainWindow):
             self.carpeta_salida = carpeta
             self._mostrar_carpeta()
 
-    def _abrir_excel(self, titulo):
+    def _abrir_excel(self, titulo, tipo=None):
+        """Pide un Excel; con proyecto lo COPIA a Entradas/<tipo> y devuelve la copia."""
         ruta, _ = QFileDialog.getOpenFileName(self, titulo, "", FILTRO_EXCEL)
+        if ruta and self.proyecto and tipo:
+            try:
+                ruta, accion = self.proyecto.importar(tipo, ruta)
+            except (ErrorProyecto, OSError) as e:
+                self.mostrar_error("No se pudo copiar al proyecto", e)
+                return ""
+            self.log(f"Archivo {accion} en el proyecto: {os.path.basename(ruta)}")
         return ruta
+
+    # ------------------------------------------------------------- proyecto
+    def _preparar_proyecto(self):
+        pr = self.proyecto
+        self.setWindowTitle(f"Módulo QAQC — Operación mina — {pr.nombre}")
+        menu = self.menuBar().addMenu("Proyecto")
+        menu.addAction("Abrir carpeta del proyecto",
+                       lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(pr.ruta)))
+        menu.addAction("Cambiar proyecto / módulo", self.cambiar_proyecto.emit)
+        self.log(f"Proyecto: {pr.nombre} ({pr.ruta})")
+        # lo que ya esta en la carpeta del proyecto se importa al abrir
+        QTimer.singleShot(0, self._cargar_del_proyecto)
+
+    def _cargar_del_proyecto(self):
+        pr = self.proyecto
+        leyes, reporte = pr.archivo_reciente("BD_Leyes"), pr.archivo_reciente("Reporte_QAQC")
+        if leyes:
+            self._leer_leyes(leyes, lambda: self._leer_reporte(reporte) if reporte else None)
+        elif reporte:
+            self._leer_reporte(reporte)
+        else:
+            self.log("El proyecto no tiene archivos todavia: cargue la BD de Leyes y el Reporte QAQC.")
 
     def _rango(self):
         if not self.Vmin.text() or not self.Vmax.text():
@@ -378,12 +417,19 @@ class MyApp(QMainWindow, Ui_MainWindow):
             raise
 
     def importar_leyes(self):
-        ruta = self._abrir_excel("Seleccionar archivo BD Leyes")
+        ruta = self._abrir_excel("Seleccionar archivo BD Leyes", "BD_Leyes")
         if ruta:
-            self.en_segundo_plano(
-                f"Leyendo {os.path.basename(ruta)}...",
-                lambda: self._leer(calc.leer_bd_leyes, ruta, "General"),
-                lambda bd: self._leyes_cargadas(ruta, bd), "Error al cargar el archivo")
+            self._leer_leyes(ruta)
+
+    def _leer_leyes(self, ruta, despues=None):
+        def listo(bd):
+            self._leyes_cargadas(ruta, bd)
+            if despues:
+                despues()
+        self.en_segundo_plano(
+            f"Leyendo {os.path.basename(ruta)}...",
+            lambda: self._leer(calc.leer_bd_leyes, ruta, "General"),
+            listo, "Error al cargar el archivo")
 
     def _leyes_cargadas(self, ruta, bd):
         ids = pd.to_numeric(bd.get("SAMPLE_ID"), errors="coerce").dropna()
@@ -402,12 +448,15 @@ class MyApp(QMainWindow, Ui_MainWindow):
         self.log(f"BD con Leyes importada ({len(bd)} filas). Cargue el Reporte de Muestras QAQC.")
 
     def importar_reporte(self):
-        ruta = self._abrir_excel("Seleccionar archivo Reporte de Muestras QAQC")
+        ruta = self._abrir_excel("Seleccionar archivo Reporte de Muestras QAQC", "Reporte_QAQC")
         if ruta:
-            self.en_segundo_plano(
-                f"Leyendo {os.path.basename(ruta)} (puede tardar unos segundos)...",
-                lambda: self._leer(calc.leer_reporte_qaqc, ruta, "LEYES SGS"),
-                lambda bd: self._reporte_cargado(ruta, bd), "Error al cargar el archivo")
+            self._leer_reporte(ruta)
+
+    def _leer_reporte(self, ruta):
+        self.en_segundo_plano(
+            f"Leyendo {os.path.basename(ruta)} (puede tardar unos segundos)...",
+            lambda: self._leer(calc.leer_reporte_qaqc, ruta, "LEYES SGS"),
+            lambda bd: self._reporte_cargado(ruta, bd), "Error al cargar el archivo")
 
     def _reporte_cargado(self, ruta, bd):
         self.bd_sec = bd
@@ -611,7 +660,7 @@ class MyApp(QMainWindow, Ui_MainWindow):
 
     # ------------------------------------------------------ control externo
     def importar_externo(self):
-        ruta = self._abrir_excel("Seleccionar reporte del laboratorio externo")
+        ruta = self._abrir_excel("Seleccionar reporte del laboratorio externo", "Control_Externo")
         if ruta:
             self.en_segundo_plano(f"Leyendo {os.path.basename(ruta)}...",
                                   lambda: calc.leer_reporte_externo(ruta),
@@ -817,8 +866,9 @@ def main():
     if cfg.FECHA_LIMITE is not None and datetime.now() > cfg.FECHA_LIMITE:
         QMessageBox.warning(None, "Error", "Falta algunos componentes")
         return 1
-    window = MyApp()
-    window.show()
+    from qaqc_launcher import Controlador
+    control = Controlador(app, MyApp)
+    control.iniciar()
     return app.exec_()
 
 

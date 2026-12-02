@@ -1,0 +1,248 @@
+# -*- coding: utf-8 -*-
+"""
+Lectura de los archivos de leyes del laboratorio (CSV) y del batch de muestreo.
+
+Los CSV del laboratorio traen: metadatos (LabjobNo, DispatchNo, fechas...), 5 filas
+de cabecera (metodo, variable, unidad, minimo y maximo de deteccion) y una fila
+por muestra. Valores '<x' (bajo el limite), celdas vacias y columnas repetidas del
+mismo elemento con otro metodo (MA402, altas leyes).
+
+@author: frecines
+"""
+import csv
+import io
+import os
+import re
+
+import numpy as np
+import pandas as pd
+
+import dd_params as dp
+
+# Archivos que no se usan como leyes del batch
+RE_EXCLUIR = re.compile(r"CMACSV|Subjob", re.I)
+RE_REANALISIS = re.compile(r"\.r\.csv$", re.I)
+
+
+def limpiar_nombre(nombre):
+    """Nombre de archivo sin espacios ni '#U00a0' (espacio duro) antes de la extension."""
+    base, ext = os.path.splitext(nombre)
+    base = base.replace("#U00a0", "").replace(" ", " ").strip()
+    return base + ext.lower()
+
+
+def clasificar_archivo(nombre):
+    """'leyes' | 'reanalisis' | 'excluido' | 'otro' segun el nombre del archivo."""
+    if not nombre.lower().endswith(".csv"):
+        return "otro"
+    if RE_EXCLUIR.search(nombre):
+        return "excluido"
+    if RE_REANALISIS.search(limpiar_nombre(nombre)):
+        return "reanalisis"
+    return "leyes"
+
+
+def _decodificar(ruta):
+    datos = open(ruta, "rb").read()
+    try:
+        return datos.decode("utf-8-sig")        # archivos nuevos (con BOM)
+    except UnicodeDecodeError:
+        return datos.decode("latin-1")          # archivos antiguos
+
+
+def leer_csv_lab(ruta):
+    """Lee un CSV del laboratorio. Devuelve (meta, DataFrame, deteccion).
+
+    meta: dict con LabjobNo, DispatchNo, DATE RECEIVED, ...
+    DataFrame: COD_LAB, ARCHIVO y una columna 'Variable|Metodo' por analito.
+    deteccion: {'Variable|Metodo': (min, max, unidad)}.
+    """
+    filas = list(csv.reader(io.StringIO(_decodificar(ruta))))
+    meta, i_muestra = {}, None
+    for i, r in enumerate(filas):
+        if r and r[0].strip().upper() == "SAMPLE":
+            i_muestra = i
+            break
+        if r and r[0].strip().endswith(":") and len(r) > 1:
+            meta[r[0].strip(" :")] = r[1].strip()
+    if i_muestra is None or i_muestra < 1:
+        raise ValueError(f"{os.path.basename(ruta)}: no se encontro la fila 'SAMPLE' "
+                         "(no parece un archivo de leyes del laboratorio).")
+    metodos, nombres = filas[i_muestra - 1], filas[i_muestra]
+    unidades = filas[i_muestra + 1] if len(filas) > i_muestra + 1 else []
+    minimos = filas[i_muestra + 2] if len(filas) > i_muestra + 2 else []
+    maximos = filas[i_muestra + 3] if len(filas) > i_muestra + 3 else []
+    columnas = [(j, (metodos[j].strip() if j < len(metodos) else ""), n.strip())
+                for j, n in enumerate(nombres) if j > 0 and n.strip()]
+    archivo = limpiar_nombre(os.path.basename(ruta))
+    registros = []
+    for r in filas[i_muestra + 4:]:
+        if not r or not r[0].strip():
+            continue
+        rec = {"COD_LAB": r[0].strip(), "ARCHIVO": archivo}
+        for j, m, n in columnas:
+            rec[f"{n}|{m}"] = r[j].strip() if j < len(r) else ""
+        registros.append(rec)
+
+    def celda(fila, j):
+        return fila[j].strip() if j < len(fila) else ""
+    deteccion = {f"{n}|{m}": (celda(minimos, j), celda(maximos, j), celda(unidades, j))
+                 for j, m, n in columnas}
+    return meta, pd.DataFrame(registros), deteccion
+
+
+def num(valor):
+    """(valor, bajo_limite). '<0.001' -> (0.001, True); vacio -> (nan, False)."""
+    v = valor.strip() if isinstance(valor, str) else ""
+    if not v:
+        return float("nan"), False
+    if v.startswith("<"):
+        try:
+            return float(v[1:]), True
+        except ValueError:
+            return float("nan"), False
+    try:
+        return float(v), False
+    except ValueError:
+        return float("nan"), False
+
+
+def regla_valor(crudo, crudo_sobre, e, p):
+    """Valor numerico de una celda segun las reglas del proyecto.
+
+    '<x' -> FACTOR_MIN * LD.  '>x' -> valor del metodo de sobrelimite (MA402) o
+    FACTOR_MAX * MAX.  Devuelve (valor, bandera) con bandera '<', '>' o ''.
+    """
+    crudo = crudo.strip() if isinstance(crudo, str) else ""
+    if not crudo:
+        return np.nan, ""
+    if crudo.startswith("<"):
+        return p["FACTOR_MIN"] * p["LD"][e], "<"
+    if crudo.startswith(">"):
+        v, _ = num(crudo_sobre if isinstance(crudo_sobre, str) else "")
+        return (v if not np.isnan(v) else p["FACTOR_MAX"] * p["MAX"][e]), ">"
+    v, _ = num(crudo)
+    return v, ""
+
+
+def cargar_leyes(archivos, p=None, avisos=None):
+    """Une los CSV de leyes en una tabla con una fila por codigo de laboratorio.
+
+    Solo se toman codigos de 8 digitos (se ignoran los controles internos del
+    laboratorio: BLK, STD OREAS, REP...). Si un codigo se repite, prevalece el
+    ultimo archivo (en orden alfabetico). Devuelve DataFrame con COD_LAB, LAB_JOB,
+    DISPATCH, fechas, ARCHIVO y, por elemento, valor y bandera ('Cu', 'Cu_flag').
+    """
+    p = dp.normalizar(p or {})
+    metodo, sobre = p["METODO"], p["METODO_SOBRELIMITE"]
+    avisos = avisos if avisos is not None else []
+    filas = []
+    for ruta in archivos:
+        try:
+            meta, df, _ = leer_csv_lab(ruta)
+        except ValueError as e:
+            avisos.append(str(e))
+            continue
+        df = df[df.COD_LAB.str.fullmatch(r"\d{8}")]
+        base = {"LAB_JOB": meta.get("LabjobNo", ""),
+                "DISPATCH": meta.get("DispatchNo") or meta.get("DespatchNo", ""),
+                "FECHA_RECIBIDA": meta.get("DATE RECEIVED", ""),
+                "FECHA_FIN": meta.get("DATE FINALIZED", "")}
+        for e in dp.ELEM:
+            col = df.get(f"{e}|{metodo}")
+            if col is None:
+                avisos.append(f"{os.path.basename(ruta)}: no tiene {e} con el metodo {metodo}.")
+        for _, r in df.iterrows():
+            rec = {"COD_LAB": r.COD_LAB, **base, "ARCHIVO": r.ARCHIVO}
+            for e in dp.ELEM:
+                v, flag = regla_valor(r.get(f"{e}|{metodo}"), r.get(f"{e}|{sobre}"), e, p)
+                rec[e], rec[e + "_flag"] = v, flag
+            filas.append(rec)
+    if not filas:
+        return pd.DataFrame(columns=["COD_LAB", "LAB_JOB", "DISPATCH", "FECHA_RECIBIDA",
+                                     "FECHA_FIN", "ARCHIVO"]
+                            + [c for e in dp.ELEM for c in (e, e + "_flag")])
+    todo = pd.DataFrame(filas)
+    repetidos = int(todo.COD_LAB.duplicated().sum())
+    if repetidos:
+        avisos.append(f"{repetidos} codigos de laboratorio repetidos entre archivos; "
+                      "prevalece el ultimo archivo (orden alfabetico).")
+    return todo.drop_duplicates("COD_LAB", keep="last").reset_index(drop=True)
+
+
+def resumen_archivos(archivos):
+    """Tabla con un resumen por archivo (labjob, dispatch, fechas, N muestras)."""
+    filas = []
+    for ruta in archivos:
+        nombre = os.path.basename(ruta)
+        fila = {"Archivo": limpiar_nombre(nombre), "Tipo": clasificar_archivo(nombre)}
+        try:
+            meta, df, _ = leer_csv_lab(ruta)
+            fila.update({"Labjob": meta.get("LabjobNo", ""),
+                         "Dispatch": meta.get("DispatchNo", ""),
+                         "Recibido": meta.get("DATE RECEIVED", ""),
+                         "Finalizado": meta.get("DATE FINALIZED", ""),
+                         "Muestras": int(df.COD_LAB.str.fullmatch(r"\d{8}").sum()),
+                         "Estado": "OK"})
+        except Exception as e:  # noqa: BLE001 - se muestra en la tabla
+            fila["Estado"] = f"Error: {e}"
+        filas.append(fila)
+    return pd.DataFrame(filas)
+
+
+def listar_leyes(carpeta):
+    """Archivos CSV de leyes de una carpeta (recursivo), sin reanalisis ni copias."""
+    salida = []
+    for raiz, _, nombres in os.walk(carpeta):
+        for n in nombres:
+            if clasificar_archivo(n) == "leyes":
+                salida.append(os.path.join(raiz, n))
+    return sorted(salida, key=lambda r: limpiar_nombre(os.path.basename(r)).lower())
+
+
+# ---------------------------------------------------------------------- batch
+def leer_batch(ruta, p=None):
+    """Lee el batch (Excel) y devuelve la tabla base con COD_LAB, TIPO y PARENT.
+
+    Las columnas y los textos de tipo de muestra se toman de los parametros
+    (COLUMNAS_BATCH, TIPOS). TIPO queda con el nombre canonico; PARENT es la
+    muestra anterior (original del duplicado).
+    """
+    p = dp.normalizar(p or {})
+    cols = p["COLUMNAS_BATCH"]
+    try:
+        b = pd.read_excel(ruta, engine=_motor())
+    except ValueError as e:
+        raise ValueError(f"No se pudo leer el batch {os.path.basename(ruta)}: {e}") from e
+    b.columns = [str(c).strip() for c in b.columns]
+    faltan = [v for k, v in cols.items() if k in ("BATCH", "QC", "COD_LAB") and v not in b.columns]
+    if faltan:
+        raise ValueError(f"El batch no tiene las columnas {faltan}. Revise el mapeo de "
+                         "columnas en Parametros (COLUMNAS_BATCH).")
+    b = b[b[cols["BATCH"]].notna() & b[cols["COD_LAB"]].notna()].copy()
+    salida = pd.DataFrame({
+        "BATCH": pd.to_numeric(b[cols["BATCH"]], errors="coerce"),
+        "HOLE_NUMBER": b[cols["HOLE"]] if cols["HOLE"] in b else "",
+        "DEPTH_FROM": b[cols["FROM"]] if cols["FROM"] in b else np.nan,
+        "DEPTH_TO": b[cols["TO"]] if cols["TO"] in b else np.nan,
+        "COD_MINA": b[cols["COD_MINA"]] if cols["COD_MINA"] in b else np.nan,
+        "COD_LAB": pd.to_numeric(b[cols["COD_LAB"]], errors="coerce"),
+        "QC": b[cols["QC"]].astype("string").str.strip(),
+    })
+    salida = salida.dropna(subset=["BATCH", "COD_LAB"]).copy()
+    salida["BATCH"] = salida["BATCH"].astype("int64")
+    salida["COD_LAB"] = salida["COD_LAB"].astype("int64").astype(str)
+    inverso = {texto: canonico for canonico, texto in p["TIPOS"].items()}
+    salida["TIPO"] = salida["QC"].map(inverso).fillna("MUESTRA")      # no coincide exacto
+    salida = salida.reset_index(drop=True)
+    salida["PARENT"] = salida["COD_LAB"].shift(1)                     # padre = muestra anterior
+    salida["ACCION"] = ""
+    return salida
+
+
+def _motor():
+    try:
+        import python_calamine  # noqa: F401
+        return "calamine"
+    except ImportError:
+        return None

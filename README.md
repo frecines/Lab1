@@ -4,7 +4,33 @@ Aplicación de escritorio (PyQt5) que genera gráficos y reportes QAQC (blancos,
 duplicados, estándares, control externo y ratio de inserción) a partir de la
 BD de leyes y del reporte de muestras QAQC.
 
-## Uso
+## Pantalla de inicio y proyectos
+
+Al abrir la aplicación aparecen **dos botones**: *Operación mina* (blastholes, el módulo
+original) y *Perforación diamantina* (campañas de sondajes). Luego se elige la **carpeta de
+proyectos** (se recuerda) y se abre o crea un proyecto. Cada proyecto es una carpeta:
+
+```
+<Carpeta de proyectos>/<Nombre>/
+    proyecto.json   Entradas/<tipo>/   Parametros/   Bitacora/   Resultados/   actividad.log
+```
+
+Los archivos que se cargan se **copian** a `Entradas/` (el original no se toca) y la
+aplicación siempre importa desde esa carpeta; al reabrir el proyecto se cargan solos.
+Entradas mina: `BD_Leyes`, `Reporte_QAQC`, `Control_Externo`. Entradas diamantina: `Batch`,
+`Leyes` (CSV del laboratorio), `Densidad` (+ leyendas), `RoundRobin`. Los resultados van a
+`Resultados/`. *Cambiar proyecto / módulo* vuelve al inicio.
+
+### Perforación diamantina
+Pasos: Proyecto → Entradas → Parámetros → Datos → Ajustes → Resultados → Gráficos →
+Densidad → Round Robin → Exportar. Calcula duplicados (hipérbola), blancos, estándares
+(banderas ±2SD/±3SD/consecutivos), ratio de inserción, LD/LPD y densidad (±3SD iterativo).
+Los ajustes (omitir, intercambiar, cambiar control) se guardan en una **bitácora** con
+justificación y nunca modifican el dato crudo: se compara «Original» vs «Con cambios».
+Pruebas de regresión con datos reales: `QAQC_DD_DATOS=<carpeta datos> python -m pytest tests`
+(sin la variable se omiten solo esas pruebas).
+
+## Uso (módulo mina)
 
 ```bash
 pip install -r requirements.txt
