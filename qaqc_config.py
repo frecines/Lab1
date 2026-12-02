@@ -13,7 +13,7 @@ from datetime import datetime
 
 # Fecha a partir de la cual la aplicacion deja de abrir (control de licencia
 # del autor). Poner en None para desactivar la verificacion.
-FECHA_LIMITE = datetime(2026, 12, 1)
+FECHA_LIMITE = datetime(2027, 12, 31)
 
 # Elementos analizados en la BD de leyes (columna -> etiqueta y unidad).
 # La BD original usa 'ARS' para el arsenico; se renombra a 'AS' al procesar.

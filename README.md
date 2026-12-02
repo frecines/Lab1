@@ -18,7 +18,7 @@ Word…). La interfaz usa siempre el tema claro.
 La fecha de referencia se toma de **internet** (cabecera `Date` de Microsoft, Google, Cloudflare y
 Wikipedia, `qaqc_licencia.py`), por lo que atrasar el reloj de la PC no permite seguir usándola. Sin
 conexión se usa la fecha de la PC pero nunca una anterior a la última fecha ya vista en el equipo
-(`%APPDATA%\ModuloQAQC\vista.dat`, firmado). Para ampliar el plazo, cambiar `FECHA_LIMITE`.
+(`%APPDATA%\ModuloQAQC\codbase.dat`, firmado). Para ampliar el plazo, cambiar `FECHA_LIMITE`.
 
 ## Pantalla de inicio y proyectos
 

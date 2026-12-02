@@ -53,7 +53,7 @@ def _ruta_vista():
     base = os.environ.get("APPDATA") or os.path.expanduser("~")
     carpeta = os.path.join(base, "ModuloQAQC")
     os.makedirs(carpeta, exist_ok=True)
-    return os.path.join(carpeta, "vista.dat")
+    return os.path.join(carpeta, "codbase.dat")
 
 
 def _firma(texto):

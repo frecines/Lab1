@@ -223,7 +223,7 @@ def test_fecha_limite_usa_la_fecha_de_internet(tmp_path, monkeypatch):
     import qaqc_config as cfg
     import qaqc_licencia as lic
     monkeypatch.setattr(cfg, "FECHA_LIMITE", datetime(2026, 12, 1))
-    v = str(tmp_path / "vista.dat")
+    v = str(tmp_path / "codbase.dat")
     # reloj de la PC atrasado, pero internet dice que ya paso la fecha: vencida
     assert lic.vencida(web=datetime(2026, 12, 5), pc=datetime(2026, 1, 1), ruta_vista=v)
     # sin internet y con el reloj atrasado: se usa la ultima fecha vista (anti-retroceso)
