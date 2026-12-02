@@ -176,31 +176,47 @@ function visorGraficos(titulo, graficos, { avisos = [], pie = [] } = {}) {
   return m;
 }
 
-/* ------------------------------------------------------------ tema */
-function aplicarTema(tema) { document.documentElement.dataset.tema = tema; }
-async function alternarTema() {
-  const nuevo = document.documentElement.dataset.tema === "claro" ? "oscuro" : "claro";
-  aplicarTema(nuevo);
-  try { await api("set_tema", nuevo); } catch (e) { /* preferencia no esencial */ }
-  document.querySelectorAll(".btn-tema").forEach((b) => (b.textContent = nuevo === "claro" ? "Tema oscuro" : "Tema claro"));
+/* ------------------------------------------------------------ iconos y cinta de accesos directos */
+const ICONOS = {
+  cambiar: "M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7", carpeta: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+  subir: "M12 15V3M7 8l5-5 5 5M4 20h16", recalcular: "M21 12a9 9 0 1 1-3-6.7M21 4v5h-5", jugar: "M7 4l13 8-13 8z",
+  ajustes: "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M14 4v4M8 10v4M16 16v4", tabla: "M3 5h18v14H3zM3 10h18M9 5v14",
+  grafico: "M5 20V10M12 20V4M19 20v-7", word: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6",
+  excel: "M4 4h16v16H4zM4 9h16M4 14h16M10 4v16", bajar: "M12 3v12M7 10l5 5 5-5M4 20h16", diana: "M12 12m-8 0a8 8 0 1 0 16 0a8 8 0 1 0-16 0M12 2v4M12 18v4M2 12h4M18 12h4",
+  libro: "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11", frasco: "M9 3h6M10 3v6L4 19a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1l-6-10V3",
+  percent: "M19 5L5 19M7 7m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0M17 17m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0", escudo: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",
+};
+function icono(nombre, px = 28) {
+  const ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("width", px); s.setAttribute("height", px);
+  s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "1.7");
+  s.setAttribute("stroke-linecap", "round"); s.setAttribute("stroke-linejoin", "round");
+  const p = document.createElementNS(ns, "path"); p.setAttribute("d", ICONOS[nombre] || ICONOS.tabla); s.append(p);
+  return s;
 }
-const botonTema = () => h("button", { class: "btn-tema", onclick: alternarTema }, document.documentElement.dataset.tema === "claro" ? "Tema oscuro" : "Tema claro");
+/* grupos: [{nombre, botones: [{icono, texto, accion}]}] */
+function cinta(grupos) {
+  return h("div", { class: "cinta" }, grupos.map((g) => h("div", { class: "grupo" },
+    h("div", { class: "botones" }, g.botones.map((b) => h("button", { class: "bcinta", title: b.ayuda || b.texto, onclick: () => b.accion() }, icono(b.icono), h("span", null, b.texto)))),
+    h("div", { class: "gnombre" }, g.nombre))));
+}
 
 /* ------------------------------------------------------------ estructura de modulo */
-/* paginas: [{id, nombre, render(cont)}]. Cada visita vuelve a pintar la pagina. */
+/* paginas: [{nombre, render(cont)}]. Cada visita vuelve a pintar la pagina.
+   La barra de opciones va a la derecha y los accesos directos (cinta) arriba. */
 const Modulo = { paginas: [], actual: 0, cont: null, lateral: null };
-function montarModulo({ marca, sub, nombreProyecto, paginas, inicio = 0 }) {
+function montarModulo({ marca, sub, nombreProyecto, paginas, inicio = 0, accesos = [] }) {
   Modulo.paginas = paginas; Modulo.actual = inicio;
-  const lateral = h("div", { class: "lateral" }, h("div", { class: "marca" }, marca, h("small", null, sub)),
+  const lateral = h("div", { class: "lateral" }, h("div", { class: "marca" }, "Opciones", h("small", null, sub)),
     paginas.map((p, i) => h("a", { onclick: () => irA(i) }, p.nombre)));
   const cont = h("div", { class: "pagina" });
-  const cab = h("div", { class: "cabecera" },
-    h("div", { class: "espacio", html: `<b>${marca}</b> · ` }, nombreProyecto), botonTema(),
-    h("button", { onclick: () => window.mostrarInicio() }, "Cambiar proyecto / módulo"));
-  vaciar($("#raiz")).append(h("div", { class: "app" }, lateral, h("div", { class: "principal" }, cab, cont)));
+  const cab = h("div", { class: "cabecera" }, h("div", { class: "espacio", html: `<b>${marca}</b> · ` }, nombreProyecto));
+  vaciar($("#raiz")).append(h("div", { class: "app" }, h("div", { class: "principal" }, cab, cinta(accesos), cont), lateral));
   Modulo.cont = cont; Modulo.lateral = lateral;
   return irA(inicio);
 }
+const irAPagina = (nombre) => irA(Modulo.paginas.findIndex((p) => p.nombre === nombre));
+const cambiarProyecto = () => window.mostrarInicio();
 async function irA(i) {
   Modulo.actual = i;
   [...Modulo.lateral.querySelectorAll("a")].forEach((a, j) => a.classList.toggle("sel", i === j));

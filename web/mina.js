@@ -7,12 +7,32 @@ async function iniciarMina(info) {
   MINA.info = info; MINA.est = await llamar("estado");
   return montarModulo({
     marca: "Operación mina", sub: "Muestras de blastholes", nombreProyecto: info.nombre,
+    accesos: [
+      { nombre: "Proyecto", botones: [{ icono: "cambiar", texto: "Cambiar", ayuda: "Cambiar proyecto / módulo", accion: cambiarProyecto },
+        { icono: "carpeta", texto: "Carpeta", ayuda: "Abrir la carpeta del proyecto", accion: () => abrirRuta(MINA.info.ruta) }] },
+      { nombre: "Datos", botones: [{ icono: "subir", texto: "Importar", ayuda: "Cargar BD de leyes y reporte QAQC", accion: () => irAPagina("Importación") },
+        { icono: "jugar", texto: "Procesar", ayuda: "Procesar con el rango actual", accion: minaProcesarRapido }] },
+      { nombre: "Estándares", botones: [{ icono: "escudo", texto: "Parámetros", ayuda: "Parámetros de estándares", accion: minaParametrosEstandares }] },
+      { nombre: "Resultados", botones: [{ icono: "grafico", texto: "Duplicados", accion: () => irAPagina("Duplicados") },
+        { icono: "percent", texto: "Ratio", ayuda: "Ratio de inserción", accion: () => irAPagina("Ratio de inserción") },
+        { icono: "excel", texto: "Excel", ayuda: "Exportar reporte Excel", accion: minaExcelRapido },
+        { icono: "word", texto: "Informe", ayuda: "Generar informe Word", accion: minaGenerarInforme }] }],
     paginas: [
       { nombre: "Importación", render: minaImportacion }, { nombre: "Blancos", render: minaBlancos },
       { nombre: "Duplicados", render: minaDuplicados }, { nombre: "Estándares", render: minaEstandares },
       { nombre: "Control externo", render: minaExterno }, { nombre: "Ratio de inserción", render: minaRatio },
       { nombre: "Informe y exportar", render: minaInforme }],
   });
+}
+async function minaProcesarRapido() {
+  const e = await llamar("estado");
+  if (!e.listo) return aviso("Cargue primero la BD de leyes y el reporte QAQC (Importación).");
+  const r = await hacer("Procesando…", () => llamar("procesar", e.rango[0], e.rango[1], "(Todas)", "(Todos)"));
+  if (r) { aviso(`Procesado: ${r.muestras} muestras.`, "ok"); refrescar(); }
+}
+async function minaExcelRapido() {
+  const r = await hacer("Exportando…", () => llamar("exportar_reporte"));
+  if (r) aviso("Reporte exportado: " + r.ruta, "ok", 8000);
 }
 const minaRequiereProcesado = (cont) => {
   if (MINA.est.procesado) return false;

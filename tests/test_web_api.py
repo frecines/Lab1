@@ -214,3 +214,39 @@ def test_diamantina_lpd_e_informe(api, tmp_path):
     assert len(doc.tables) == 11 and doc.tables[1].rows[1].cells[4].text.isdigit()
     assert doc.tables[0].rows[0].cells[1].text == "Ing. Prueba"
     assert "0.35" in "".join(c.text for r in doc.tables[8].rows for c in r.cells)       # Tabla 6 con el LPD nuevo
+
+
+# ------------------------------------------------------------------ licencia
+def test_fecha_limite_usa_la_fecha_de_internet(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta
+
+    import qaqc_config as cfg
+    import qaqc_licencia as lic
+    monkeypatch.setattr(cfg, "FECHA_LIMITE", datetime(2026, 12, 1))
+    v = str(tmp_path / "vista.dat")
+    # reloj de la PC atrasado, pero internet dice que ya paso la fecha: vencida
+    assert lic.vencida(web=datetime(2026, 12, 5), pc=datetime(2026, 1, 1), ruta_vista=v)
+    # sin internet y con el reloj atrasado: se usa la ultima fecha vista (anti-retroceso)
+    assert lic.vencida(web=None, pc=datetime(2026, 1, 1), ruta_vista=v)
+    # dentro de plazo (ruta nueva): no vence
+    v2 = str(tmp_path / "otra.dat")
+    assert not lic.vencida(web=datetime(2026, 6, 1), pc=datetime(2026, 1, 1), ruta_vista=v2)
+    assert lic.fecha_actual(web=None, pc=datetime(2026, 3, 1), ruta_vista=v2) == (datetime(2026, 6, 1), "pc")
+    # archivo de fecha manipulado: se ignora
+    open(v2, "w").write("2020-01-01T00:00:00|firmafalsa")
+    assert lic.leer_vista(v2) is None
+    monkeypatch.setattr(cfg, "FECHA_LIMITE", None)
+    assert not lic.vencida(web=datetime(2030, 1, 1), ruta_vista=v2)
+
+
+def test_fecha_web_toma_la_primera_fuente_que_responde():
+    from datetime import datetime
+
+    import qaqc_licencia as lic
+
+    def leer(url):
+        if "mala" in url:
+            raise OSError("sin conexion")
+        return datetime(2026, 7, 7)
+    assert lic.fecha_web(("https://mala.1", "https://buena.2"), leer) == datetime(2026, 7, 7)
+    assert lic.fecha_web(("https://mala.1",), leer) is None

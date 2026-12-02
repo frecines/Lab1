@@ -41,7 +41,7 @@ a = Analysis(
                    "clr_loader", "pythonnet", "proxy_tools", "bottle",
                    "qaqc_plots", "qaqc_informe", "docx",
                    # API de la interfaz, sesiones de cada modulo y motor de perforacion diamantina
-                   "app_api", "web_util", "mina_sesion", "dd_sesion", "qaqc_proyecto",
+                   "app_api", "web_util", "qaqc_licencia", "mina_sesion", "dd_sesion", "qaqc_proyecto",
                    "dd_estado", "dd_calc", "dd_leyes", "dd_params", "dd_densidad", "dd_roundrobin",
                    "dd_plots", "dd_export", "dd_informe"],
     excludes=EXCLUIR,

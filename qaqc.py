@@ -10,7 +10,6 @@ Uso:  python qaqc.py          (QAQC_DEBUG=1 habilita las herramientas del navega
 """
 import os
 import sys
-from datetime import datetime
 
 # En el .exe sin consola (--windowed) sys.stdout/stderr son None y cualquier
 # print o traceback haria fallar la aplicacion.
@@ -22,7 +21,7 @@ import matplotlib  # noqa: E402
 
 matplotlib.use("Agg")  # los graficos se generan como imagen; no hay ventanas de matplotlib
 
-import qaqc_config as cfg  # noqa: E402
+import qaqc_licencia  # noqa: E402
 
 
 def ruta_recurso(nombre):
@@ -45,7 +44,7 @@ def _mensaje(titulo, texto):
 
 
 def main():
-    if cfg.FECHA_LIMITE is not None and datetime.now() > cfg.FECHA_LIMITE:
+    if qaqc_licencia.vencida():
         _mensaje("Error", "Falta algunos componentes")
         return 1
     import webview

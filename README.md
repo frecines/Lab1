@@ -8,6 +8,18 @@ La interfaz es web (HTML/CSS/JS) dentro de una ventana nativa con **pywebview** 
 Microsoft Edge WebView2, que ya viene con Windows 10/11); los cálculos y gráficos los hace
 Python (pandas + matplotlib).
 
+## Interfaz y control de fecha
+
+La barra de opciones (páginas del módulo) está a la **derecha** y arriba hay una **cinta de accesos
+directos** (cambiar proyecto, abrir carpeta, importar, procesar, parámetros, gráficos, Excel, informe
+Word…). La interfaz usa siempre el tema claro.
+
+`FECHA_LIMITE` (en `qaqc_config.py`) bloquea la aplicación con el texto «Falta algunos componentes».
+La fecha de referencia se toma de **internet** (cabecera `Date` de Microsoft, Google, Cloudflare y
+Wikipedia, `qaqc_licencia.py`), por lo que atrasar el reloj de la PC no permite seguir usándola. Sin
+conexión se usa la fecha de la PC pero nunca una anterior a la última fecha ya vista en el equipo
+(`%APPDATA%\ModuloQAQC\vista.dat`, firmado). Para ampliar el plazo, cambiar `FECHA_LIMITE`.
+
 ## Pantalla de inicio y proyectos
 
 Al abrir la aplicación aparecen **dos botones**: *Operación mina* (blastholes) y *Perforación
@@ -197,7 +209,8 @@ debe compilarse en Windows.
 
 | Archivo | Contenido |
 |---|---|
-| `qaqc.py` | Punto de entrada: ventana pywebview, licencia (`FECHA_LIMITE`) |
+| `qaqc.py` | Punto de entrada: ventana pywebview |
+| `qaqc_licencia.py` | Fecha límite de uso con la fecha de internet (anti-retroceso del reloj) |
 | `web/` | Interfaz: `index.html`, `app.css`, `nucleo.js` (componentes), `inicio.js` (módulo y proyecto), `mina.js`, `diamantina.js` |
 | `app_api.py` | API que llama la interfaz: proyectos, diálogos de archivo y sesión del módulo abierto |
 | `web_util.py` | DataFrame → tabla JSON, figura matplotlib → PNG con puntos para tooltips |

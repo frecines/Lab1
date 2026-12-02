@@ -8,6 +8,19 @@ function iniciarDiamantina(info) {
   DD.info = info;
   return montarModulo({
     marca: "Perforación diamantina", sub: "Campañas de sondajes", nombreProyecto: info.nombre,
+    accesos: [
+      { nombre: "Proyecto", botones: [{ icono: "cambiar", texto: "Cambiar", ayuda: "Cambiar proyecto / módulo", accion: cambiarProyecto },
+        { icono: "carpeta", texto: "Carpeta", ayuda: "Abrir la carpeta del proyecto", accion: () => hacer("", () => llamar("abrir_ruta_proyecto")) }] },
+      { nombre: "Datos", botones: [{ icono: "subir", texto: "Entradas", ayuda: "Agregar archivos al proyecto", accion: () => irAPagina("Entradas") },
+        { icono: "ajustes", texto: "Parámetros", accion: () => irAPagina("Parámetros") },
+        { icono: "libro", texto: "Bitácora", ayuda: "Ajustes de la bitácora", accion: () => irAPagina("Ajustes") }] },
+      { nombre: "Calcular", botones: [{ icono: "recalcular", texto: "Recalcular", ayuda: "Leer de nuevo el proyecto y recalcular", accion: async () => { if (await ddRecargar()) refrescar(); } },
+        { icono: "diana", texto: "LPD", accion: () => irAPagina("LPD") }] },
+      { nombre: "Resultados", botones: [{ icono: "tabla", texto: "Tablas", ayuda: "Resultados (T1 a T6)", accion: () => irAPagina("Resultados") },
+        { icono: "grafico", texto: "Gráficos", accion: () => irAPagina("Gráficos") },
+        { icono: "frasco", texto: "Densidad", accion: () => irAPagina("Densidad") },
+        { icono: "excel", texto: "Exportar", ayuda: "Exportar Excel y PNG", accion: () => irAPagina("Exportar") },
+        { icono: "word", texto: "Informe", ayuda: "Generar informe Word", accion: ddInforme }] }],
     paginas: [
       { nombre: "Proyecto", render: ddProyecto }, { nombre: "Entradas", render: ddEntradas },
       { nombre: "Parámetros", render: ddParametros }, { nombre: "Datos", render: ddDatos },
