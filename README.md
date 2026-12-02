@@ -71,7 +71,7 @@ python qaqc.py
 ## Parámetros de estándares (sin modificar el código)
 
 Los valores de cada estándar (BV, MH y DE por elemento) ya no están en el código: se
-guardan en **`estandares.json`**, junto al `.exe` (si esa carpeta no permite escribir,
+guardan en **`estandares.json`** dentro de `02_Parametros` del proyecto (en versiones anteriores, junto al `.exe`; si esa carpeta no permitía escribir,
 en `%APPDATA%\ModuloQAQC`). Se administran desde **Herramientas → Parámetros de
 estándares** (o el botón en la pestaña *Estándares*):
 
