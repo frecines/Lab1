@@ -6,8 +6,10 @@ Sin dependencias de Qt, para poder probarlo y usarlo desde scripts.
 
 @author: frecines
 """
+import json
 import os
 
+import pandas as pd
 
 import dd_calc as dc
 import dd_densidad as dd
@@ -15,6 +17,8 @@ import dd_leyendas
 import dd_leyes as dl
 import dd_params as dp
 import dd_roundrobin as rrm
+import qaqc_db
+import qaqc_proyecto
 
 EXTENSIONES_EXCEL = (".xlsx", ".xlsm", ".xls")
 EXTENSIONES_BATCH = dl.EXT_TABLA        # el batch puede venir en Excel o en texto
@@ -31,6 +35,8 @@ def _excel_reciente(proyecto, tipo, extensiones=EXTENSIONES_EXCEL):
 class Estado:
     def __init__(self, proyecto):
         self.proyecto = proyecto
+        self.db = qaqc_db.BaseDatos(proyecto.ruta_db)
+        self.db.poner_meta(nombre=proyecto.nombre, modo=proyecto.modo, creado=proyecto.meta.get("creado", ""))
         self.p = dp.normalizar({})
         self.bit = dc.bitacora_vacia()
         self.res = None                 # dd_calc.Resultado (None si falta batch o leyes)
@@ -42,13 +48,104 @@ class Estado:
         self.archivos_leyes = []        # resumen por archivo de leyes
         self.faltantes = []             # entradas que faltan para calcular
 
+    # ----------------------------------------------------------------- base de datos
+    def _config_archivos(self):
+        pr = self.proyecto
+        return {"parametros": pr.ruta_parametros(), "manual": pr.ruta_parametros("manual.json"),
+                "leyendas": pr.ruta_parametros(dd_leyendas.ARCHIVO), "bitacora": pr.ruta_bitacora}
+
+    def restaurar_config(self):
+        """Si falta un archivo de configuracion pero la base tiene su copia (proyecto abierto solo con el .db), se recrea."""
+        for clave, ruta in self._config_archivos().items():
+            if not os.path.exists(ruta):
+                texto = self.db.leer_config(clave)
+                if texto is not None:
+                    os.makedirs(os.path.dirname(ruta), exist_ok=True)
+                    with open(ruta, "w", encoding="utf-8-sig" if clave == "bitacora" else "utf-8", newline="") as f:
+                        f.write(texto)
+                    self.proyecto.registrar("Configuracion restaurada", f"{clave} desde la base de datos")
+
+    def espejar_config(self):
+        """Copia a la base la configuracion vigente (parametros, manual, leyendas, bitacora)."""
+        for clave, ruta in self._config_archivos().items():
+            if os.path.exists(ruta):
+                with open(ruta, encoding="utf-8-sig", newline="") as f:
+                    texto = f.read()
+                if texto != self.db.leer_config(clave):
+                    self.db.guardar_config(clave, texto)
+
+    def sincronizar(self):
+        """Lleva a la base lo nuevo o modificado de 01_Entradas (los archivos ya importados no se vuelven a leer)."""
+        pr, db, sep = self.proyecto, self.db, self.p.get("SEPARADOR", "auto")
+        por_fecha = lambda lista: sorted(lista, key=os.path.getmtime, reverse=True)      # noqa: E731
+        # batch: vale el archivo mas reciente
+        for f in por_fecha([f for f in pr.archivos("Batch") if f.lower().endswith(EXTENSIONES_BATCH)])[:1]:
+            nombre, h = os.path.basename(f), qaqc_db.hash_archivo(f)
+            if not db.activo_igual("Batch", nombre, h):
+                try:
+                    db.importar_tabla("Batch", nombre, dl.leer_tabla(f, sep), h, os.path.getsize(f))
+                except (ValueError, OSError) as e:
+                    self.avisos.append(f"Batch {nombre}: {e}")
+        # leyes del laboratorio: todas
+        for f in pr.archivos("Leyes"):
+            if not dl.es_tabla(f):
+                continue
+            nombre, h = dl.limpiar_nombre(os.path.basename(f)), qaqc_db.hash_archivo(f)
+            if db.activo_igual("Leyes", nombre, h):
+                continue
+            clase = dl.clasificar_archivo(os.path.basename(f))
+            try:
+                _, meta, df = dl.leer_entrega(f, sep)
+                db.importar_lab(nombre, h, os.path.getsize(f), meta, df, clase)
+            except Exception as e:  # noqa: BLE001 - un archivo que no es del laboratorio no detiene la carga
+                db.importar_lab(nombre, h, os.path.getsize(f), {}, pd.DataFrame({"COD_LAB": []}), "error")
+                with db._escritura() as con:
+                    con.execute("UPDATE archivos SET meta=? WHERE tipo='Leyes' AND nombre=? AND activo=1", (json.dumps({"error": str(e)}), nombre))
+        # densidad: el Excel mas reciente que tenga la hoja DENS (los demas Excel se anotan como ignorados)
+        for f in por_fecha([f for f in pr.archivos("Densidad") if f.lower().endswith(EXTENSIONES_EXCEL)]):
+            nombre, h = os.path.basename(f), qaqc_db.hash_archivo(f)
+            if db.conocido("Densidad", nombre, h):
+                break
+            try:
+                hojas = dd.hojas(f)
+                if "DENS" not in hojas:
+                    db.registrar_ignorado("Densidad", nombre, h, os.path.getsize(f), "sin hoja DENS")
+                    continue
+                extras = {"resultados": dd._leer_excel(f, "RESULTADOS DENS")} if "RESULTADOS DENS" in hojas else None
+                db.importar_tabla("Densidad", nombre, dd._leer_excel(f, "DENS"), h, os.path.getsize(f), extras=extras)
+                break
+            except Exception as e:  # noqa: BLE001
+                self.avisos.append(f"{nombre}: no se pudo abrir ({e}).")
+        # Round Robin: el mas reciente
+        for f in por_fecha([f for f in pr.archivos("RoundRobin") if f.lower().endswith(EXTENSIONES_EXCEL)])[:1]:
+            nombre, h = os.path.basename(f), qaqc_db.hash_archivo(f)
+            if not db.activo_igual("RoundRobin", nombre, h):
+                try:
+                    db.importar_tabla("RoundRobin", nombre, rrm.leer(f), h, os.path.getsize(f))
+                except ValueError as e:
+                    self.avisos.append(str(e))
+
+    def quitar_archivo(self, tipo, nombre):
+        """Quita un archivo del proyecto: lo mueve a _quitados y lo retira de la base."""
+        try:
+            self.proyecto.quitar(tipo, nombre)
+        except qaqc_proyecto.ErrorProyecto:
+            pass                                    # ya no estaba en la carpeta (proyecto abierto solo con el .db)
+        self.db.desactivar(tipo, dl.limpiar_nombre(nombre) if tipo == "Leyes" else nombre)
+
+    def nombres_archivos(self, tipo):
+        """Archivos vigentes de un tipo segun la base."""
+        a = self.db.archivos(tipo)
+        return list(a[~a.clase.isin(["evento", "ignorado"])]["nombre"])
+
     # ----------------------------------------------------------------- carga
     def cargar(self):
-        """Lee todo de la carpeta del proyecto y recalcula. No lanza por faltantes:
+        """Lee todo del proyecto (la base de datos es la fuente) y recalcula. No lanza por faltantes:
         deja `faltantes` y `avisos` para que la interfaz lo muestre."""
         pr = self.proyecto
         self.avisos, self.faltantes = [], []
         self.res = self.rr = self.densidad = self.batch = self.leyes = None
+        self.restaurar_config()
         try:
             self.p = dp.leer(pr.ruta_parametros())
         except (dp.ErrorParametros, ValueError, OSError) as e:
@@ -58,26 +155,26 @@ class Estado:
         self.manual = pr.leer_json("manual.json", {})
         self.bit = dc.leer_bitacora(pr.ruta_bitacora) if os.path.exists(pr.ruta_bitacora) \
             else dc.bitacora_vacia()
+        self.sincronizar()
+        self.espejar_config()
 
-        archivos = dl.listar_leyes(pr.entradas("Leyes"))
-        self.archivos_leyes = dl.resumen_archivos(
-            [f for f in pr.archivos("Leyes") if dl.es_tabla(f)], self.p.get("SEPARADOR", "auto"))
-        batch_ruta = _excel_reciente(pr, "Batch", EXTENSIONES_BATCH)
-        if len([f for f in pr.archivos("Batch") if f.lower().endswith(EXTENSIONES_BATCH)]) > 1:
-            self.avisos.append(f"Hay varios batch en el proyecto; se usa el mas reciente: "
-                               f"{os.path.basename(batch_ruta)}.")
-        if not batch_ruta:
+        self.archivos_leyes = dl.resumen_desde_base(self.db.archivos("Leyes")[lambda a: a.clase != "evento"])
+        batch_df = self.db.leer_tabla("Batch")
+        entregas = self.db.leer_lab()
+        if len(self.db.nombres("Batch")) > 1:
+            self.avisos.append("Hay varios batch registrados; se usa el mas reciente.")
+        if batch_df is None:
             self.faltantes.append("Batch")
-        if not archivos:
+        if not entregas:
             self.faltantes.append("Leyes")
-        if batch_ruta and archivos:
-            self.leyes = dl.cargar_leyes(archivos, self.p, self.avisos)
-            self.batch = dl.leer_batch(batch_ruta, self.p)
+        if batch_df is not None and entregas:
+            self.leyes = dl.cargar_leyes(entregas, self.p, self.avisos)
+            self.batch = dl.leer_batch(batch_df, self.p)
             self.recalcular()
-        rr_ruta = _excel_reciente(pr, "RoundRobin")
-        if rr_ruta:
+        rr_df = self.db.leer_tabla("RoundRobin")
+        if rr_df is not None:
             try:
-                self.rr = rrm.leer(rr_ruta)
+                self.rr = rrm.leer(rr_df)
             except ValueError as e:
                 self.avisos.append(str(e))
         self._cargar_densidad()
@@ -95,23 +192,18 @@ class Estado:
                                f"{len(self.res.problemas_bitacora)} problemas (ver pagina Ajustes).")
 
     def _cargar_densidad(self):
-        pr, base = self.proyecto, None
-        for f in pr.archivos("Densidad"):
-            if not f.lower().endswith(EXTENSIONES_EXCEL):
-                continue
-            try:
-                hojas = dd.hojas(f)
-            except Exception as e:  # noqa: BLE001 - archivo danado
-                self.avisos.append(f"{os.path.basename(f)}: no se pudo abrir ({e}).")
-                continue
-            if "DENS" in hojas:
-                base = f if base is None or os.path.getmtime(f) > os.path.getmtime(base) else base
-        if base is None:
+        dens = self.db.leer_tabla("Densidad")
+        if dens is None:
             return
-        d = self.p["DENS"]
-        usadas, todas, excluidas = dd.leer_densidad(base, d["proyecto"], d["corte"])
+        dp_ = self.p["DENS"]
+        try:
+            usadas, todas, excluidas = dd.leer_densidad((dens, self.db.leer_tabla("Densidad", "resultados")), dp_["proyecto"], dp_["corte"])
+        except ValueError as e:
+            self.avisos.append(str(e))
+            return
+        info = self.db.info_archivo("Densidad") or {}
         self.densidad = {"usadas": usadas, "base": todas, "excluidas": excluidas,
-                         "leyendas": dd_leyendas.leer(pr), "archivo": os.path.basename(base)}
+                         "leyendas": dd_leyendas.leer(self.proyecto), "archivo": info.get("nombre", "")}
 
     def recargar_leyendas(self):
         """Vuelve a leer las leyendas del proyecto (tras editarlas) sin releer la densidad."""
@@ -148,6 +240,7 @@ class Estado:
             self.proyecto.registrar("Parametros guardados", "; ".join(
                 f"{k}: {a} -> {b}" for k, a, b in cambios[:12]) + (" ..." if len(cambios) > 12 else ""))
         self.p = nuevo
+        self.espejar_config()
         return cambios
 
     def guardar_bitacora(self, bit):
@@ -159,9 +252,11 @@ class Estado:
         os.replace(temporal, self.proyecto.ruta_bitacora)
         self.proyecto.registrar("Bitacora guardada", f"{len(bit)} ajustes")
         self.bit = bit.reset_index(drop=True)
+        self.espejar_config()
 
     def guardar_manual(self):
         self.proyecto.guardar_json("manual.json", self.manual)
+        self.espejar_config()
 
     def resumen_entradas(self):
         """Lista de (tipo, descripcion, cantidad, ok) para el panel del proyecto."""
@@ -169,7 +264,7 @@ class Estado:
         filas = []
         for tipo, desc in (("Batch", "Batch de muestreo"), ("Leyes", "Leyes del laboratorio"),
                            ("Densidad", "Densidad (Excel maestro)"), ("RoundRobin", "Round Robin")):
-            n = len(pr.archivos(tipo))
+            n = len(self.nombres_archivos(tipo))
             obligatorio = tipo in ("Batch", "Leyes")
             filas.append((tipo, desc, n, n > 0 or not obligatorio))
         return filas

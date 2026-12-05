@@ -241,6 +241,17 @@ async function irA(i) {
 }
 const refrescar = () => irA(Modulo.actual);
 
+/* ------------------------------------------------------------ base de datos del proyecto */
+async function tarjetaBase() {
+  const b = await llamar("info_base");
+  return tarjeta("Base de datos del proyecto (SQLite)",
+    h("p", { class: "nota" }, "Los archivos que se importan se guardan en esta base. Con solo este archivo se puede abrir el proyecto en otra PC («Abrir base de datos…» en la pantalla de proyectos). Varias personas pueden trabajar a la vez si la carpeta del proyecto está en una unidad compartida de red (evite carpetas sincronizadas como OneDrive)."),
+    h("div", { style: { userSelect: "text", wordBreak: "break-all" } }, h("b", null, "Archivo: "), b.ruta),
+    h("div", { class: "fila", style: { margin: "8px 0" } }, h("span", null, `Tamaño: ${b.mb} MB`), h("span", null, `Importaciones: ${b.importaciones}`),
+      b.tablas.map(([t, n]) => h("span", { class: "chip" }, `${t.replace("datos_", "")}: ${n.toLocaleString("es-PE")} filas`))),
+    h("h2", { style: { marginTop: "10px" } }, "Historial de importaciones"), tabla(b.historial, { clase: "baja" }));
+}
+
 /* ------------------------------------------------------------ utilidades */
 const selectorDe = (opciones, valor, alCambiar, atributos = {}) =>
   h("select", { ...atributos, onchange: (ev) => alCambiar(ev.target.value) },

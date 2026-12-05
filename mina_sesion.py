@@ -15,9 +15,11 @@ import pandas as pd
 
 import qaqc_calc as calc
 import qaqc_config as cfg
+import qaqc_db
 import qaqc_estandares as estandares
 import qaqc_proyecto as qp
 import web_util as wu
+from web_util import base_info
 
 MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto",
          "Setiembre", "Octubre", "Noviembre", "Diciembre"]
@@ -46,10 +48,13 @@ class Mina:
     PUBLICOS = ("estado", "cargar_archivo", "quitar_archivo", "procesar", "tablas", "graficos",
                 "guardar_graficos", "exportar_reporte", "procesar_externo", "externo",
                 "exportar_externo", "ratio", "informe_datos", "informe", "std_leer", "std_clave",
-                "std_importar", "std_guardar", "std_exportar", "std_historial", "abrir_resultados")
+                "std_importar", "std_guardar", "std_exportar", "std_historial", "abrir_resultados", "info_base")
 
     def __init__(self, proyecto, ajustes):
         self.proyecto, self.ajustes = proyecto, ajustes
+        self.db = qaqc_db.BaseDatos(proyecto.ruta_db)
+        self.db.poner_meta(nombre=proyecto.nombre, modo=proyecto.modo, creado=proyecto.meta.get("creado", ""))
+        self._restaurar_estandares()
         self.param = self._estandares_del_proyecto()
         self.bd_ini = self.bd_sec = self.bd_cert = self.bd_rma = None
         self.res = self.reporte_rma = None
@@ -71,64 +76,91 @@ class Mina:
             if os.path.exists(global_.ruta):
                 shutil.copy2(global_.ruta, destino)
                 self.proyecto.registrar("Estandares", "copiados desde " + global_.ruta)
-        return estandares.Parametros(carpeta)
+        param = estandares.Parametros(carpeta)
+        self._espejar_estandares(param)
+        return param
+
+    def _restaurar_estandares(self):
+        """Proyecto abierto solo con el .db: se recrean los estandares desde la copia guardada en la base."""
+        destino = os.path.join(self.proyecto.carpeta(qp.C_PARAMETROS), estandares.ARCHIVO)
+        if not os.path.exists(destino):
+            texto = self.db.leer_config("estandares")
+            if texto is not None:
+                with open(destino, "w", encoding="utf-8", newline="") as f:
+                    f.write(texto)
+                self.proyecto.registrar("Configuracion restaurada", "estandares desde la base de datos")
+
+    def _espejar_estandares(self, param=None):
+        param = param or self.param
+        for clave, ruta in (("estandares", param.ruta), ("historial_estandares", param.ruta_historial)):
+            if os.path.exists(ruta):
+                with open(ruta, encoding="utf-8-sig", newline="") as f:
+                    texto = f.read()
+                if texto != self.db.leer_config(clave):
+                    self.db.guardar_config(clave, texto)
 
     def _registrar(self, texto):
         self.proyecto.registrar("Mina", texto)
 
-    def cargar_del_proyecto(self):
-        """Importa lo que ya esta en la carpeta del proyecto (el mas reciente de cada tipo)."""
-        for tipo, lector in (("BD_Leyes", self._leer_leyes), ("Reporte_QAQC", self._leer_reporte),
-                             ("Control_Externo", self._leer_externo)):
+    # ----------------------------------------------- base de datos: carpeta -> base -> memoria
+    LECTORES = {"BD_Leyes": ("leer_bd_leyes", "General"), "Reporte_QAQC": ("leer_reporte_qaqc", "LEYES SGS"),
+                "Control_Externo": ("leer_reporte_externo", None)}
+
+    def _importar_a_base(self, tipo, ruta):
+        """Lee el Excel y lo guarda en la base (reemplaza la version anterior de ese tipo)."""
+        lector, hoja = self.LECTORES[tipo]
+        df = _leer(getattr(calc, lector), ruta, hoja) if hoja else getattr(calc, lector)(ruta)
+        if tipo == "BD_Leyes":
+            ids = pd.to_numeric(df.get("SAMPLE_ID"), errors="coerce").dropna()
+            if ids.empty:
+                raise ValueError("La hoja 'General' no tiene la columna SAMPLE_ID con valores numericos.")
+        self.db.importar_tabla(tipo, os.path.basename(ruta), df, qaqc_db.hash_archivo(ruta), os.path.getsize(ruta))
+
+    def sincronizar(self):
+        """Lleva a la base el archivo mas reciente de cada tipo si es nuevo o cambio (no relee los ya importados)."""
+        for tipo in self.LECTORES:
             ruta = self.proyecto.archivo_reciente(tipo)
-            if ruta:
+            if ruta and not self.db.activo_igual(tipo, os.path.basename(ruta), qaqc_db.hash_archivo(ruta)):
                 try:
-                    lector(ruta)
+                    self._importar_a_base(tipo, ruta)
                 except Exception as e:  # noqa: BLE001 - un archivo malo no impide abrir el proyecto
                     self.avisos.append(f"{os.path.basename(ruta)}: {e}")
 
+    def _cargar_de_base(self):
+        """Pone en memoria lo que hay en la base (las tablas de la ultima importacion de cada tipo)."""
+        self.bd_ini = self.db.leer_tabla("BD_Leyes")
+        self.bd_sec = self.db.leer_tabla("Reporte_QAQC")
+        self.bd_cert = self.db.leer_tabla("Control_Externo")
+        self.bd_rma = self.reporte_rma = None
+        for tipo in self.archivos:
+            info = self.db.info_archivo(tipo)
+            self.archivos[tipo] = info["nombre"] if info else ""
+        if self.bd_ini is not None:
+            ids = pd.to_numeric(self.bd_ini["SAMPLE_ID"], errors="coerce").dropna()
+            self.rango = [str(int(ids.min())), str(int(ids.max()))]
+        self._actualizar_filtros()
+
+    def cargar_del_proyecto(self):
+        """Importa a la base lo nuevo de 01_Entradas y carga todo desde la base."""
+        self.sincronizar()
+        self._cargar_de_base()
+
     def cargar_archivo(self, tipo, ruta):
-        """Copia el archivo al proyecto y lo lee."""
+        """Copia el archivo al proyecto, lo guarda en la base y lo carga."""
         copia, accion = self.proyecto.importar(tipo, ruta)
-        lector = {"BD_Leyes": self._leer_leyes, "Reporte_QAQC": self._leer_reporte,
-                  "Control_Externo": self._leer_externo}[tipo]
-        lector(copia)
-        self._registrar(f"Archivo {accion}: {os.path.basename(copia)}")
+        self._importar_a_base(tipo, copia)
+        self._cargar_de_base()
+        self._registrar(f"Archivo {accion} e importado a la base: {os.path.basename(copia)}")
         return self.estado()
 
     def quitar_archivo(self, tipo):
         ruta = self.proyecto.archivo_reciente(tipo)
         if ruta:
             self.proyecto.quitar(tipo, os.path.basename(ruta))
-            self.archivos[tipo] = ""
-            if tipo == "BD_Leyes":
-                self.bd_ini = None
-            elif tipo == "Reporte_QAQC":
-                self.bd_sec = None
-            else:
-                self.bd_cert = self.bd_rma = self.reporte_rma = None
+        self.db.desactivar(tipo, self.archivos.get(tipo) or (os.path.basename(ruta) if ruta else ""))
+        self.res = None
+        self._cargar_de_base()
         return self.estado()
-
-    # ------------------------------------------------------------ importacion
-    def _leer_leyes(self, ruta):
-        bd = _leer(calc.leer_bd_leyes, ruta, "General")
-        ids = pd.to_numeric(bd.get("SAMPLE_ID"), errors="coerce").dropna()
-        if ids.empty:
-            raise ValueError("La hoja 'General' no tiene la columna SAMPLE_ID con valores numericos.")
-        self.bd_ini = bd
-        self.archivos["BD_Leyes"] = os.path.basename(ruta)
-        self.rango = [str(int(ids.min())), str(int(ids.max()))]
-        self._actualizar_filtros()
-
-    def _leer_reporte(self, ruta):
-        self.bd_sec = _leer(calc.leer_reporte_qaqc, ruta, "LEYES SGS")
-        self.archivos["Reporte_QAQC"] = os.path.basename(ruta)
-        self._actualizar_filtros()
-
-    def _leer_externo(self, ruta):
-        self.bd_cert = calc.leer_reporte_externo(ruta)
-        self.archivos["Control_Externo"] = os.path.basename(ruta)
-        self.bd_rma = self.reporte_rma = None
 
     def _actualizar_filtros(self):
         if self.bd_ini is None or self.bd_sec is None:
@@ -456,6 +488,9 @@ class Mina:
         self._registrar(f"Informe generado: {ruta}")
         return {"ruta": ruta, "avisos": self._avisos_referenciales(list(self.res.conf_std))}
 
+    def info_base(self):
+        return base_info(self.db)
+
     def abrir_resultados(self):
         wu.abrir_ruta(self.proyecto.resultados)
 
@@ -503,6 +538,7 @@ class Mina:
                 raise ValueError("La contraseña nueva debe tener al menos 4 caracteres.")
             nueva = estandares.hash_clave(clave_nueva)
         cambios = self.param.guardar(trabajo, nueva)
+        self._espejar_estandares()
         self._registrar(f"Estandares guardados ({len(cambios)} cambios)")
         return {"cambios": len(cambios), "actualizado": self.param.actualizado}
 

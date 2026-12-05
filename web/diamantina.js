@@ -57,6 +57,7 @@ async function ddProyecto(cont) {
     tarjeta("Primeros pasos: qué importar", h("p", { class: "nota" }, "Para iniciar necesitamos tus archivos con el batch, las leyes del laboratorio y, si los tienes, densidad y Round Robin. Empieza por el batch."),
       lista_pasos, h("div", { class: "fila", style: { marginTop: "10px", marginBottom: 0 } }, h("button", { class: "pri", onclick: () => irAPagina("Entradas") }, "Ir a Entradas"), h("button", { onclick: guiaDiamantina }, "Iniciar recorrido guiado"))),
     tarjeta("Entradas del proyecto", tabla(e.resumen, { clase: "baja" })),
+    await tarjetaBase(),
     tarjeta("Avisos", h("div", null, e.avisos.length ? e.avisos.map((a) => h("p", { style: { margin: "2px 0" } }, "• " + a)) : "Sin avisos.")),
     tarjeta("Registro de actividad (auditoría)", h("pre", { class: "log" }, e.actividad.join("\n"))));
   const log = cont.querySelector("pre.log"); log.scrollTop = log.scrollHeight;
@@ -65,7 +66,7 @@ async function ddProyecto(cont) {
 /* ------------------------------------------------------------ entradas */
 async function ddEntradas(cont) {
   const r = await llamar("entradas");
-  anadir(cont, h("h1", null, "Entradas"), h("p", { class: "sub" }, "Sigue los pasos en orden: primero el batch, luego las leyes del laboratorio y, si los tienes, densidad y Round Robin. Los archivos se copian a la carpeta del proyecto; el original no se modifica. Al agregar archivos se recalcula todo."));
+  anadir(cont, h("h1", null, "Entradas"), h("p", { class: "sub" }, "Sigue los pasos en orden: primero el batch, luego las leyes del laboratorio y, si los tienes, densidad y Round Robin. Los archivos se copian a la carpeta del proyecto (el original no se modifica) y sus datos se guardan en la base de datos del proyecto. Al agregar archivos se recalcula todo."));
   for (const [tipo, d] of Object.entries(r.tipos)) {
     let sel = null;
     const lista = h("div", { class: "lista", style: { maxHeight: "120px" } }, d.archivos.length ? d.archivos.map((n) =>

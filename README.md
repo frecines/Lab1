@@ -20,6 +20,25 @@ Wikipedia, `qaqc_licencia.py`), por lo que atrasar el reloj de la PC no permite 
 conexión se usa la fecha de la PC pero nunca una anterior a la última fecha ya vista en el equipo
 (`%APPDATA%\ModuloQAQC\codbase.dat`, firmado). Para ampliar el plazo, cambiar `FECHA_LIMITE`.
 
+## Base de datos SQLite (trabajo en red)
+
+Cada proyecto tiene una base `05_Base_de_datos/qaqc.db` (SQLite, incluida en Python: no hay que instalar nada).
+Al importar un archivo se copia a `01_Entradas` **y sus datos se guardan en la base**; la aplicación lee de la base
+(la segunda apertura de un proyecto con 60 archivos de leyes pasa de ~2.7 s a ~1.1 s y no vuelve a leer los Excel/CSV).
+- **Qué guarda:** diamantina: batch, leyes del laboratorio, densidad y Round Robin; mina: BD de leyes, reporte QAQC y
+  control externo. Los archivos que se actualizan periódicamente (nuevo batch, nuevas entregas, nuevo Excel de
+  densidad) reemplazan la versión anterior; el **historial de importaciones** (quién, cuándo, equipo, archivo, filas)
+  queda en la base y se ve en la tarjeta «Base de datos» de la página Proyecto/Importación.
+- **Solo el `.db`:** en la pantalla de inicio, «Abrir base de datos (.db)…» abre o reconstruye el proyecto en otra PC con
+  únicamente ese archivo (también restaura la configuración, que la base guarda como copia).
+- **Configuración** (parámetros, leyendas, bitácora, manual, estándares de mina): sigue en archivos del proyecto
+  (`02_Parametros`, `03_Bitacora`) y se copia a la base cada vez que se guarda; si falta el archivo se restaura desde la base.
+- **Varios usuarios:** poner la carpeta del proyecto en una unidad compartida de red. La base usa el modo de diario clásico
+  (no WAL, que no es fiable en red), una conexión corta por operación y espera hasta 30 s si otro usuario está escribiendo.
+  Evitar carpetas sincronizadas (OneDrive, Dropbox). SQLite sirve para equipos pequeños con escrituras ocasionales
+  (importaciones); no para muchos usuarios escribiendo continuamente. Los archivos de configuración se comparten por la
+  carpeta: si dos personas editan los parámetros a la vez, vale el último guardado.
+
 ## Recorrido inicial (guía)
 
 Al abrir un proyecto nuevo (sin datos) aparece una bienvenida: «Para iniciar necesitamos tus archivos con
@@ -44,6 +63,7 @@ Cada proyecto es una carpeta ordenada y numerada, con un `LEEME.txt` que explica
     02_Parametros/ estandares.json (mina) · parametros.json, manual.json (diamantina)
     03_Bitacora/   ajustes_bitacora.csv (diamantina)
     04_Resultados/ Excel, Graficos/ (PNG), informes Word
+    05_Base_de_datos/ qaqc.db (SQLite con los datos importados, historial y copia de la configuración)
 ```
 
 **El proyecto es portable**: todo lo que necesita está dentro de la carpeta (archivos de entrada,
@@ -224,6 +244,7 @@ debe compilarse en Windows.
 | `web/` | Interfaz: `index.html`, `app.css`, `nucleo.js` (componentes), `inicio.js` (módulo y proyecto), `mina.js`, `diamantina.js` |
 | `app_api.py` | API que llama la interfaz: proyectos, diálogos de archivo y sesión del módulo abierto |
 | `web_util.py` | DataFrame → tabla JSON, figura matplotlib → PNG con puntos para tooltips |
+| `qaqc_db.py` | Base de datos SQLite del proyecto (importación, historial, multiusuario, copia de la configuración) |
 | `qaqc_proyecto.py` | Carpeta de proyecto numerada (`01_Entradas`…`04_Resultados`, `LEEME.txt`, `actividad.log`) |
 | `mina_sesion.py` | Módulo mina: importación, procesamiento, gráficos, control externo, informe |
 | `qaqc_calc.py` | Lectura, unión, cálculos y reportes de mina (sin interfaz, se puede usar desde scripts) |

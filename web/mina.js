@@ -86,6 +86,7 @@ async function minaImportacion(cont) {
     e.procesado ? tarjeta("Resultado", h("p", null, `${e.muestras} muestras procesadas. Controles: `, Object.entries(e.conteo).map(([k, v]) => h("span", { class: "chip" }, `${k}: ${v}`)),
       e.avisos.map((a) => h("p", { class: "nota" }, "⚠ " + a)))) : null,
     tarjeta("Registro de actividad (auditoría)", h("pre", { class: "log" }, e.actividad.join("\n") || "Sin actividad todavía.")),
+    await tarjetaBase(),
     h("div", { class: "fila" }, h("button", { onclick: () => abrirRuta(MINA.info.ruta) }, "Abrir carpeta del proyecto")));
   const log = cont.querySelector("pre.log"); log.scrollTop = log.scrollHeight;
 }

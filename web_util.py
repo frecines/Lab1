@@ -147,6 +147,14 @@ def guardar_png(dibujar, tamano, ruta, dpi=300):
     return ruta
 
 
+def base_info(db):
+    """Resumen de la base de datos para la tarjeta «Base de datos»: ruta, tamano, tablas e historial."""
+    r = db.resumen()
+    h = db.historial(60)
+    return {"ruta": r["ruta"], "mb": round(r["bytes"] / 1048576, 2), "tablas": [[k, v] for k, v in r["tablas"].items()],
+            "importaciones": r["importaciones"], "historial": a_tabla(h, semaforo=False)}
+
+
 # ------------------------------------------------------------------- sistema
 def abrir_ruta(ruta):
     """Abre un archivo o carpeta con el programa del sistema."""

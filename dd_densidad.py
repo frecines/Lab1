@@ -32,15 +32,20 @@ def leer_densidad(ruta, proyecto, corte):
     usadas: muestras con SpG y alteracion, de labjobs finalizados hasta `corte`.
     base: todas las del proyecto con SpG y alteracion. excluidas: las posteriores al corte.
     """
-    d = _leer_excel(ruta, "DENS")
+    if isinstance(ruta, tuple):                 # (hoja DENS, hoja RESULTADOS DENS o None) ya leidas (desde la base de datos)
+        d, r_hoja = ruta[0].copy(), ruta[1]
+    else:
+        d, r_hoja = _leer_excel(ruta, "DENS"), None
+        if "RESULTADOS DENS" in hojas(ruta):
+            r_hoja = _leer_excel(ruta, "RESULTADOS DENS")
     d.columns = [str(c).strip() for c in d.columns]
     faltan = [c for c in ("PROJECT", "SAMPLE_NUMBER", "SpG", "ALTER", "LabjobNo") if c not in d]
     if faltan:
         raise ValueError(f"La hoja DENS no tiene las columnas {faltan}.")
     d = d[d.SAMPLE_NUMBER.astype(str).str.fullmatch(r"S[A-Z]+\d+-\d+")].copy()
     fin = pd.Series(dtype="datetime64[ns]")
-    if "RESULTADOS DENS" in hojas(ruta):
-        r = _leer_excel(ruta, "RESULTADOS DENS")
+    if r_hoja is not None:
+        r = r_hoja.copy()
         r.columns = [str(c).strip() for c in r.columns]
         if "DATE FINALIZED" in r and "LabjobNo" in r:
             fin = r.groupby("LabjobNo")["DATE FINALIZED"].first().map(pd.to_datetime)

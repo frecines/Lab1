@@ -75,7 +75,7 @@ class Diamantina:
                 "bitacora_guardar", "bitacora_importar", "bitacora_exportar", "resultados", "set_manual",
                 "set_control_externo", "grafico", "densidad", "rr", "rr_aplicar", "exportar",
                 "abrir_ruta_proyecto", "abrir_entradas", "lpd_datos", "lpd_guardar", "informe_datos", "informe", "conteo_entradas", "densidad_actualizar", "leyendas", "leyendas_guardar", "leyendas_importar",
-                "leyendas_plantilla", "leyendas_restablecer")
+                "leyendas_plantilla", "leyendas_restablecer", "info_base")
 
     def __init__(self, proyecto, ajustes=None):
         self.estado_ = dd_estado.Estado(proyecto)
@@ -118,14 +118,14 @@ class Diamantina:
     def entradas(self):
         pr = self.proyecto
         out = {tipo: {"titulo": t, "ayuda": a, "ext": ext, "varios": v, "paso": paso, "obligatorio": obl,
-                      "archivos": [os.path.basename(f) for f in pr.archivos(tipo)]}
+                      "archivos": self.e.nombres_archivos(tipo)}
                for tipo, (t, a, ext, v, paso, obl) in ENTRADAS.items()}
         df = self.e.archivos_leyes
         return wu.limpiar({"tipos": out, "leyes": wu.a_tabla(df, semaforo=False) if df is not None and len(df) else None})
 
     def conteo_entradas(self):
         """{tipo: cantidad de archivos}: lo usa la guia de inicio para marcar los pasos hechos."""
-        return {t: len(self.proyecto.archivos(t)) for t in ENTRADAS}
+        return {t: len(self.e.nombres_archivos(t)) for t in ENTRADAS}
 
     def agregar(self, tipo, rutas):
         cuenta, errores = self.proyecto.importar_varios(tipo, list(rutas))
@@ -141,8 +141,11 @@ class Diamantina:
         return self.agregar("Leyes", rutas)
 
     def quitar(self, tipo, nombre):
-        self.proyecto.quitar(tipo, nombre)
+        self.e.quitar_archivo(tipo, nombre)
         self.recargar()
+
+    def info_base(self):
+        return wu.limpiar(wu.base_info(self.e.db))
 
     # ---------------------------------------------------------------- parametros
     def _meta_parametros(self):
@@ -422,11 +425,13 @@ class Diamantina:
 
     def leyendas_guardar(self, datos):
         dd_leyendas.guardar(self.proyecto, datos)
+        self.e.espejar_config()
         self.e.recargar_leyendas()
         return self.leyendas()
 
     def leyendas_restablecer(self):
         dd_leyendas.restablecer(self.proyecto)
+        self.e.db.borrar_config("leyendas")
         self.e.recargar_leyendas()
         return self.leyendas()
 

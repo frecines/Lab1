@@ -16,7 +16,7 @@ import qaqc_proyecto as qp
 import web_util as wu
 
 ARCHIVO_ERRORES = os.path.join(os.path.expanduser("~"), "QAQC_errores.log")
-FILTROS = {"excel": ("Archivos Excel (*.xlsx;*.xlsm;*.xls)",), "csv": ("Archivos CSV (*.csv)",),
+FILTROS = {"db": ("Base de datos QAQC (*.db)", "Todos los archivos (*.*)"), "excel": ("Archivos Excel (*.xlsx;*.xlsm;*.xls)",), "csv": ("Archivos CSV (*.csv)",),
            "tabla": ("Archivos de datos (*.csv;*.txt;*.tsv;*.xlsx;*.xlsm;*.xls)", "Todos los archivos (*.*)"),
            "json": ("JSON (*.json)",), "todos": ("Todos los archivos (*.*)",)}
 
@@ -153,6 +153,11 @@ class Api:
         proyecto = qp.Proyecto.crear(raiz, nombre, modo)
         self._ajustes.set("raiz_" + modo, raiz)
         return self._abrir(proyecto)
+
+    @seguro
+    def abrir_base_datos(self, ruta):
+        """Abre un proyecto con solo su archivo .db (recrea la carpeta y la configuracion en otra PC)."""
+        return self._abrir(qp.Proyecto.desde_base(ruta))
 
     @seguro
     def abrir_proyecto(self, ruta):

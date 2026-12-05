@@ -8,10 +8,18 @@ async function mostrarInicio() {
   raiz.append(h("div", { class: "inicio" }, h("div", { class: "arriba" }, botonAcerca()), h("div", { class: "centro" },
       h("h1", null, "Módulo QAQC"),
       h("p", { class: "sub" }, "Elija el tipo de muestras que va a controlar"),
+      h("div", { class: "fila", style: { justifyContent: "center", marginTop: "-8px" } }, h("button", { onclick: abrirDesdeBase, title: "Abrir un proyecto con solo su archivo qaqc.db" }, "Abrir un proyecto desde su base de datos (.db)…")),
       h("div", { class: "modos" }, _inicio.modos.map((m) =>
         h("button", { class: "modo", onclick: () => elegirProyecto(m) }, h("b", null, m.titulo), h("small", null, m.subtitulo)))))));
 }
 window.mostrarInicio = mostrarInicio;
+
+async function abrirDesdeBase() {
+  const r = await hacer("", () => api("dialogo_archivos", "db", false));
+  if (!r || !r.length) return;
+  const info = await hacer("Abriendo la base de datos…", () => api("abrir_base_datos", r[0]));
+  if (info) entrarModulo(info);
+}
 
 async function elegirProyecto(modo) {
   let proyectos = [], seleccion = -1;
@@ -60,7 +68,8 @@ async function elegirProyecto(modo) {
       h("div", { class: "fila" }, h("span", null, "Carpeta de proyectos:"), txtRaiz,
         h("button", { onclick: async () => { const c = await hacer("", () => api("dialogo_carpeta")); if (c) { txtRaiz.value = c; listar(); } } }, "Examinar…")),
       lista, detalle,
-      h("div", { class: "fila" }, txtNuevo, h("button", { onclick: crear }, "Crear proyecto"), btnAbrir), error))));
+      h("div", { class: "fila" }, txtNuevo, h("button", { onclick: crear }, "Crear proyecto"), btnAbrir),
+      h("div", { class: "fila" }, h("button", { onclick: abrirDesdeBase, title: "Abrir un proyecto con solo su archivo qaqc.db (por ejemplo en otra PC)" }, "Abrir base de datos (.db)…")), error))));
   listar();
 }
 

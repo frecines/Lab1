@@ -30,7 +30,8 @@ ACTIVIDAD = "actividad.log"
 LEEME = "LEEME.txt"
 
 C_ENTRADAS, C_PARAMETROS, C_BITACORA, C_RESULTADOS = "01_Entradas", "02_Parametros", "03_Bitacora", "04_Resultados"
-CARPETAS_FIJAS = (C_PARAMETROS, C_BITACORA, C_RESULTADOS)
+C_BASE = "05_Base_de_datos"
+CARPETAS_FIJAS = (C_PARAMETROS, C_BITACORA, C_RESULTADOS, C_BASE)
 # nombres anteriores de las carpetas (se renombran al abrir un proyecto antiguo)
 _ANTIGUOS = {"Entradas": C_ENTRADAS, "Parametros": C_PARAMETROS, "Bitacora": C_BITACORA, "Resultados": C_RESULTADOS}
 
@@ -71,6 +72,9 @@ CONTENIDO
                       (cada cambio de estandares con fecha y usuario).
   03_Bitacora/        (sin uso en mina)
   04_Resultados/      Reporte_QAQC.xlsx, informe Word, Graficos/ (PNG). Se pueden borrar y regenerar.
+  05_Base_de_datos/   qaqc.db (SQLite): datos importados, historial de importaciones y copia de la configuracion.
+                      Es lo mas importante del proyecto: con solo este archivo se puede abrir en otra PC
+                      (Abrir base de datos). No abrir ni copiar mientras otra persona esta importando.
 """,
     "diamantina": """PROYECTO QAQC - PERFORACION DIAMANTINA
 Proyecto: {nombre}
@@ -94,6 +98,10 @@ CONTENIDO
   03_Bitacora/        ajustes_bitacora.csv: omitir / intercambiar / cambiar control, con su justificacion.
                       El dato crudo nunca se modifica: los ajustes se aplican sobre una copia.
   04_Resultados/      Excel de resultados, Graficos/ (PNG), informe Word. Se pueden borrar y regenerar.
+  05_Base_de_datos/   qaqc.db (SQLite): batch, leyes del laboratorio, densidad y Round Robin importados, historial de
+                      importaciones (quien, cuando, de que archivo) y copia de la configuracion. Con solo este archivo
+                      se puede abrir el proyecto en otra PC (boton «Abrir base de datos»). Varias personas pueden
+                      usarlo a la vez desde una carpeta compartida por red.
 """,
 }
 _INVALIDOS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -173,6 +181,42 @@ class Proyecto:
         return proyecto
 
     @classmethod
+    def desde_base(cls, ruta_db):
+        """Abre (o reconstruye) un proyecto a partir de su archivo .db. La carpeta del proyecto es la que contiene el
+        archivo (o la superior si esta en 05_Base_de_datos); si falta proyecto.json se recrea con los datos de la base."""
+        import qaqc_db
+        ruta_db = os.path.abspath(ruta_db)
+        with open(ruta_db, "rb") as f:
+            if f.read(16) != b"SQLite format 3\x00":
+                raise ErrorProyecto("El archivo seleccionado no es una base de datos SQLite de QAQC.")
+        carpeta = os.path.dirname(ruta_db)
+        raiz = os.path.dirname(carpeta) if os.path.basename(carpeta) == C_BASE else carpeta
+        if os.path.isfile(os.path.join(raiz, NOMBRE_ARCHIVO)):
+            proyecto = cls(raiz)
+            canonica = proyecto.ruta_db
+            if os.path.abspath(canonica) != ruta_db and not os.path.exists(canonica):
+                shutil.copy2(ruta_db, canonica)
+            return proyecto
+        db = qaqc_db.BaseDatos(ruta_db)
+        modo = db.meta("modo")
+        if modo not in MODOS:
+            raise ErrorProyecto("La base de datos no indica a que modulo pertenece (mina o diamantina).")
+        os.makedirs(os.path.join(raiz, C_BASE), exist_ok=True)
+        destino = os.path.join(raiz, C_BASE, "qaqc.db")
+        if os.path.abspath(destino) != ruta_db:
+            if os.path.exists(destino):
+                raise ErrorProyecto(f"Ya hay una base de datos en {os.path.join(raiz, C_BASE)}.")
+            shutil.copy2(ruta_db, destino)
+        meta = {"nombre": db.meta("nombre") or os.path.basename(raiz), "modo": modo, "version": 2,
+                "creado": db.meta("creado") or datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "creado_por": _usuario(),
+                "reconstruido_desde_base": True}
+        with open(os.path.join(raiz, NOMBRE_ARCHIVO), "w", encoding="utf-8") as f:
+            json.dump(meta, f, ensure_ascii=False, indent=2)
+        proyecto = cls(raiz)
+        proyecto.registrar("Proyecto reconstruido", "desde la base de datos " + ruta_db)
+        return proyecto
+
+    @classmethod
     def listar(cls, raiz, modo=None):
         """Proyectos de una carpeta (opcionalmente solo de un modulo), recientes primero."""
         encontrados = []
@@ -199,6 +243,11 @@ class Proyecto:
         if tipo not in MODOS[self.modo]["entradas"]:
             raise ErrorProyecto(f"El modulo {self.modo} no tiene entradas de tipo '{tipo}'.")
         return self.carpeta(C_ENTRADAS, MODOS[self.modo]["subcarpetas"][tipo])
+
+    @property
+    def ruta_db(self):
+        """Base de datos SQLite del proyecto (datos importados, historial y copia de la configuracion)."""
+        return os.path.join(self.carpeta(C_BASE), "qaqc.db")
 
     @property
     def resultados(self):
@@ -264,6 +313,8 @@ class Proyecto:
         origen = os.path.join(carpeta, nombre)
         if os.path.dirname(os.path.abspath(origen)) != os.path.abspath(carpeta):
             raise ErrorProyecto("Nombre de archivo invalido.")
+        if not os.path.exists(origen):
+            raise ErrorProyecto(f"{nombre} ya no esta en la carpeta del proyecto.")
         papelera = os.path.join(carpeta, "_quitados")
         os.makedirs(papelera, exist_ok=True)
         shutil.move(origen, os.path.join(papelera, f"{datetime.now():%Y%m%d_%H%M%S}_{nombre}"))

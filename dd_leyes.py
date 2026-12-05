@@ -15,6 +15,7 @@ mismo elemento con otro metodo (MA402, altas leyes).
 """
 import csv
 import io
+import json
 import os
 import re
 
@@ -210,12 +211,16 @@ def cargar_leyes(archivos, p=None, avisos=None):
     metodo, sobre = p["METODO"], p["METODO_SOBRELIMITE"]
     avisos = avisos if avisos is not None else []
     filas = []
-    for ruta in archivos:
-        try:
-            meta, df, _ = leer_csv_lab(ruta, p.get("SEPARADOR", "auto"))
-        except ValueError as e:
-            avisos.append(str(e))
-            continue
+    for item in archivos:
+        if isinstance(item, tuple):             # entrega ya leida (desde la base de datos): (nombre, meta, DataFrame)
+            nombre_arch, meta, df = item
+        else:
+            nombre_arch = os.path.basename(item)
+            try:
+                meta, df, _ = leer_csv_lab(item, p.get("SEPARADOR", "auto"))
+            except ValueError as e:
+                avisos.append(str(e))
+                continue
         df = df[df.COD_LAB.str.fullmatch(r"\d{8}")]
         base = {"LAB_JOB": meta.get("LabjobNo", ""),
                 "DISPATCH": meta.get("DispatchNo") or meta.get("DespatchNo", ""),
@@ -224,7 +229,7 @@ def cargar_leyes(archivos, p=None, avisos=None):
         for e in dp.ELEM:
             col = df.get(f"{e}|{metodo}")
             if col is None:
-                avisos.append(f"{os.path.basename(ruta)}: no tiene {e} con el metodo {metodo}.")
+                avisos.append(f"{nombre_arch}: no tiene {e} con el metodo {metodo}.")
         for _, r in df.iterrows():
             rec = {"COD_LAB": r.COD_LAB, **base, "ARCHIVO": r.ARCHIVO}
             for e in dp.ELEM:
@@ -241,6 +246,29 @@ def cargar_leyes(archivos, p=None, avisos=None):
         avisos.append(f"{repetidos} codigos de laboratorio repetidos entre archivos; "
                       "prevalece el ultimo archivo (orden alfabetico).")
     return todo.drop_duplicates("COD_LAB", keep="last").reset_index(drop=True)
+
+
+def resumen_desde_base(archivos):
+    """Tabla resumen de las entregas del laboratorio registradas en la base (DataFrame de qaqc_db.archivos)."""
+    filas = []
+    for r in archivos.itertuples():
+        info = json.loads(r.meta or "{}")
+        meta = info.get("meta", {})
+        fila = {"Archivo": r.nombre, "Tipo": {"leyes": "leyes", "reanalisis": "reanalisis", "excluido": "excluido"}.get(r.clase, "otro")}
+        if r.clase == "error":
+            fila["Estado"] = "Error: " + str(info.get("error", ""))
+        else:
+            fila.update({"Labjob": meta.get("LabjobNo", ""), "Dispatch": meta.get("DispatchNo", ""),
+                         "Recibido": meta.get("DATE RECEIVED", ""), "Finalizado": meta.get("DATE FINALIZED", ""),
+                         "Muestras": int(r.filas), "Estado": "OK"})
+        filas.append(fila)
+    return pd.DataFrame(filas)
+
+
+def leer_entrega(ruta, separador="auto"):
+    """(nombre limpio, meta, DataFrame ancho) de un archivo del laboratorio."""
+    meta, df, _ = leer_csv_lab(ruta, separador)
+    return limpiar_nombre(os.path.basename(ruta)), meta, df
 
 
 def resumen_archivos(archivos, separador="auto"):
@@ -283,10 +311,13 @@ def leer_batch(ruta, p=None):
     """
     p = dp.normalizar(p or {})
     cols = p["COLUMNAS_BATCH"]
-    try:
-        b = leer_tabla(ruta, p.get("SEPARADOR", "auto"))
-    except ValueError as e:
-        raise ValueError(f"No se pudo leer el batch {os.path.basename(ruta)}: {e}") from e
+    if isinstance(ruta, pd.DataFrame):          # tabla ya leida (desde la base de datos)
+        b = ruta.copy()
+    else:
+        try:
+            b = leer_tabla(ruta, p.get("SEPARADOR", "auto"))
+        except ValueError as e:
+            raise ValueError(f"No se pudo leer el batch {os.path.basename(ruta)}: {e}") from e
     b.columns = [str(c).strip() for c in b.columns]
     faltan = [v for k, v in cols.items() if k in ("BATCH", "QC", "COD_LAB") and v not in b.columns]
     if faltan:

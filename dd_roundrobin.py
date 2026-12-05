@@ -22,7 +22,7 @@ ESTANDAR_A_TIPO = {"STD_BAJO": dp.T_SB, "STD_MEDIO": dp.T_SM, "STD_ALTO": dp.T_S
 
 
 def leer(ruta):
-    d = pd.read_excel(ruta, engine=dl._motor())
+    d = ruta.copy() if isinstance(ruta, pd.DataFrame) else pd.read_excel(ruta, engine=dl._motor())
     d.columns = [str(c).strip() for c in d.columns]      # 'Mean ' trae un espacio final
     faltan = [c for c in ["ESTANDAR", "Lab Code", "Valor", "Elemento"] + COLS_REF if c not in d]
     if faltan:
