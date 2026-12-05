@@ -250,3 +250,14 @@ def test_fecha_web_toma_la_primera_fuente_que_responde():
         return datetime(2026, 7, 7)
     assert lic.fecha_web(("https://mala.1", "https://buena.2"), leer) == datetime(2026, 7, 7)
     assert lic.fecha_web(("https://mala.1",), leer) is None
+
+
+def test_recorrido_inicial_se_recuerda(api, tmp_path):
+    assert ok(api.tour_visto("diamantina")) is False
+    ok(api.tour_marcar("diamantina", True))
+    assert ok(api.tour_visto("diamantina")) is True and ok(api.tour_visto("mina")) is False
+    ok(api.crear_proyecto("diamantina", str(tmp_path), "G1"))
+    assert ok(api.llamar("conteo_entradas", [])) == {"Batch": 0, "Leyes": 0, "Densidad": 0, "RoundRobin": 0}
+    pasos = ok(api.llamar("entradas", []))["tipos"]
+    assert [(t["paso"], t["obligatorio"]) for t in pasos.values()] == [(1, True), (2, True), (3, False), (4, False)]
+    assert not any(".xlsx" in t["ayuda"] or "PELIM" in t["ayuda"] or "ALL_DATA" in t["ayuda"] for t in pasos.values())

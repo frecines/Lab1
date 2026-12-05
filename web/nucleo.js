@@ -196,7 +196,7 @@ const ICONOS = {
   grafico: "M5 20V10M12 20V4M19 20v-7", word: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6",
   excel: "M4 4h16v16H4zM4 9h16M4 14h16M10 4v16", bajar: "M12 3v12M7 10l5 5 5-5M4 20h16", diana: "M12 12m-8 0a8 8 0 1 0 16 0a8 8 0 1 0-16 0M12 2v4M12 18v4M2 12h4M18 12h4",
   libro: "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11", frasco: "M9 3h6M10 3v6L4 19a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1l-6-10V3",
-  percent: "M19 5L5 19M7 7m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0M17 17m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0", escudo: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",
+  guia: "M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h0", percent: "M19 5L5 19M7 7m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0M17 17m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0", escudo: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",
 };
 function icono(nombre, px = 28) {
   const ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg");

@@ -22,15 +22,18 @@ import dd_plots
 import dd_roundrobin as rrm
 import web_util as wu
 
-ENTRADAS = {   # tipo -> (titulo, ayuda, extensiones, varios)
-    "Batch": ("Batch de muestreo", "Excel o CSV con el batch (BATCH, HOLE_NUMBER, QC, MUESTRA LAB2...). "
-              "Si hay varios se usa el más reciente.", "tabla", False),
-    "Leyes": ("Leyes del laboratorio", "CSV de cada entrega (PELIM...). Los .a/.b/.c continúan el mismo batch; "
-              "los .r (reanálisis), CMACSV y Subjob se guardan pero no se usan. Acepta CSV, TXT, XLSX y XLS; "
-              "el separador se detecta solo o se indica en Parámetros.", "tabla", True),
-    "Densidad": ("Densidad y leyendas", "Excel maestro de densidad (hoja DENS) y leyendas de alteración y "
-                 "litología. Se reconocen por el nombre de sus hojas.", "excel", True),
-    "RoundRobin": ("Round Robin", "ALL_DATA_ROUND_ROBIN.xlsx (consenso por estándar y elemento).", "excel", False),
+ENTRADAS = {   # tipo -> (titulo, ayuda, extensiones, varios, paso, obligatorio)
+    "Batch": ("Batch de muestreo", "Primero importa el batch: la tabla del muestreo que indica qué es cada muestra (muestras "
+              "normales, duplicados, estándares y blancos) y a qué sondaje pertenece. Si hay varios se usa el más reciente. "
+              "Acepta Excel o CSV.", "tabla", False, 1, True),
+    "Leyes": ("Leyes del laboratorio", "Luego importa los resultados del laboratorio, una entrega por archivo. Puedes elegir "
+              "varios archivos a la vez o una carpeta completa. Acepta CSV, TXT, Excel (XLSX, XLS); el separador se detecta "
+              "solo o se indica en Parámetros. Las entregas de reanálisis, los resúmenes y los subjobs se guardan pero no se usan.",
+              "tabla", True, 2, True),
+    "Densidad": ("Densidad y leyendas", "Opcional: el Excel maestro de densidad (hoja DENS) y las leyendas de alteración y "
+                 "litología. Se reconocen por el nombre de sus hojas.", "excel", True, 3, False),
+    "RoundRobin": ("Round Robin", "Opcional: el Excel con los resultados interlaboratorio de los estándares (consenso por "
+                   "estándar y elemento).", "excel", False, 4, False),
 }
 ETIQUETA_COLUMNA = {"BATCH": "N° de batch", "HOLE": "Sondaje", "FROM": "Desde (m)", "TO": "Hasta (m)",
                     "COD_MINA": "Código de mina", "QC": "Tipo de muestra (QC)", "COD_LAB": "Código de laboratorio"}
@@ -69,7 +72,7 @@ class Diamantina:
                 "parametros_guardar", "datos", "ajuste_rapido", "quitar_ajustes", "bitacora",
                 "bitacora_guardar", "bitacora_importar", "bitacora_exportar", "resultados", "set_manual",
                 "set_control_externo", "grafico", "densidad", "rr", "rr_aplicar", "exportar",
-                "abrir_ruta_proyecto", "abrir_entradas", "lpd_datos", "lpd_guardar", "informe_datos", "informe")
+                "abrir_ruta_proyecto", "abrir_entradas", "lpd_datos", "lpd_guardar", "informe_datos", "informe", "conteo_entradas")
 
     def __init__(self, proyecto, ajustes=None):
         self.estado_ = dd_estado.Estado(proyecto)
@@ -111,11 +114,15 @@ class Diamantina:
     # ------------------------------------------------------------------ entradas
     def entradas(self):
         pr = self.proyecto
-        out = {tipo: {"titulo": t, "ayuda": a, "ext": ext, "varios": v,
+        out = {tipo: {"titulo": t, "ayuda": a, "ext": ext, "varios": v, "paso": paso, "obligatorio": obl,
                       "archivos": [os.path.basename(f) for f in pr.archivos(tipo)]}
-               for tipo, (t, a, ext, v) in ENTRADAS.items()}
+               for tipo, (t, a, ext, v, paso, obl) in ENTRADAS.items()}
         df = self.e.archivos_leyes
         return wu.limpiar({"tipos": out, "leyes": wu.a_tabla(df, semaforo=False) if df is not None and len(df) else None})
+
+    def conteo_entradas(self):
+        """{tipo: cantidad de archivos}: lo usa la guia de inicio para marcar los pasos hechos."""
+        return {t: len(self.proyecto.archivos(t)) for t in ENTRADAS}
 
     def agregar(self, tipo, rutas):
         cuenta, errores = self.proyecto.importar_varios(tipo, list(rutas))

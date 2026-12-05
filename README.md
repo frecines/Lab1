@@ -20,6 +20,15 @@ Wikipedia, `qaqc_licencia.py`), por lo que atrasar el reloj de la PC no permite 
 conexión se usa la fecha de la PC pero nunca una anterior a la última fecha ya vista en el equipo
 (`%APPDATA%\ModuloQAQC\codbase.dat`, firmado). Para ampliar el plazo, cambiar `FECHA_LIMITE`.
 
+## Recorrido inicial (guía)
+
+Al abrir un proyecto nuevo (sin datos) aparece una bienvenida: «Para iniciar necesitamos tus archivos con
+el batch, las leyes del laboratorio y, si los tienes, densidad y Round Robin». Se puede **Saltar** o
+**Empezar recorrido**; este resalta el botón de cada paso («primero importa el batch en este botón…») y
+marca ✓ cuando ya hay archivos cargados. Se puede marcar «No volver a mostrar» y se repite en cualquier
+momento con el botón **Guía** de la cinta. La página *Proyecto* muestra la lista «Primeros pasos» y las
+tarjetas de *Entradas* están numeradas (obligatorio / opcional). El módulo mina tiene su propia guía.
+
 ## Pantalla de inicio y proyectos
 
 Al abrir la aplicación aparecen **dos botones**: *Operación mina* (blastholes) y *Perforación

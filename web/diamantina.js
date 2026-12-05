@@ -4,8 +4,15 @@ const DD = { info: null, graf: { cat: "Duplicados", tipo: 0, elem: "Cu", ver: tr
 const DD_CATS = { Duplicados: ["Duplicado de Campo", "Duplicado Grueso (Rechazo)", "Duplicado de Pulpa"], Blancos: ["Blanco Fino", "Blanco Grueso"], Estándares: ["STD Bajo", "STD Medio", "STD Alto"], LPD: [] };
 const DD_ELEM = ["Cu", "Ag", "Mo", "As", "Zn"];
 
-function iniciarDiamantina(info) {
+async function iniciarDiamantina(info) {
   DD.info = info;
+  await montarDiamantina(info);
+  try {                                   // recorrido inicial: solo si el proyecto aun no tiene datos
+    const visto = await api("tour_visto", "diamantina"), e = await llamar("estado");
+    if (!visto && !e.con_datos) guiaDiamantina();
+  } catch (err) { /* la guia es opcional */ }
+}
+function montarDiamantina(info) {
   return montarModulo({
     marca: "Perforación diamantina", sub: "Campañas de sondajes", nombreProyecto: info.nombre,
     accesos: [
@@ -14,6 +21,7 @@ function iniciarDiamantina(info) {
       { nombre: "Datos", botones: [{ icono: "subir", texto: "Entradas", ayuda: "Agregar archivos al proyecto", accion: () => irAPagina("Entradas") },
         { icono: "ajustes", texto: "Parámetros", accion: () => irAPagina("Parámetros") },
         { icono: "libro", texto: "Bitácora", ayuda: "Ajustes de la bitácora", accion: () => irAPagina("Ajustes") }] },
+      { nombre: "Ayuda", botones: [{ icono: "guia", texto: "Guía", ayuda: "Recorrido inicial: qué importar y en qué botón", accion: guiaDiamantina }] },
       { nombre: "Calcular", botones: [{ icono: "recalcular", texto: "Recalcular", ayuda: "Leer de nuevo el proyecto y recalcular", accion: async () => { if (await ddRecargar()) refrescar(); } },
         { icono: "diana", texto: "LPD", accion: () => irAPagina("LPD") }] },
       { nombre: "Resultados", botones: [{ icono: "tabla", texto: "Tablas", ayuda: "Resultados (T1 a T6)", accion: () => irAPagina("Resultados") },
@@ -38,9 +46,16 @@ async function ddRecargar(mensaje) {
 /* ------------------------------------------------------------ proyecto */
 async function ddProyecto(cont) {
   const e = await llamar("estado");
+  const ent = (await llamar("entradas")).tipos;
+  const lista_pasos = Object.entries(ent).map(([t, x]) => h("div", { class: "archivo" },
+    h("span", { class: "paso-n", style: { background: x.archivos.length ? "var(--ok)" : "var(--acento)" } }, x.archivos.length ? "✓" : x.paso),
+    h("b", null, x.titulo), h("span", { class: "badge " + (x.obligatorio ? "obl" : "") }, x.obligatorio ? "Obligatorio" : "Opcional"),
+    h("span", { class: "nota" }, x.archivos.length ? `${x.archivos.length} archivo(s) cargado(s)` : "pendiente")));
   anadir(cont, h("h1", null, "Proyecto"), h("p", { class: "sub" }, `${e.nombre} · ${e.creado} · ${e.ruta}`),
     h("div", { class: "fila" }, h("button", { onclick: () => hacer("", () => llamar("abrir_ruta_proyecto")) }, "Abrir carpeta del proyecto"),
       h("button", { class: "pri", onclick: async () => { if (await ddRecargar()) refrescar(); } }, "Recalcular todo")),
+    tarjeta("Primeros pasos: qué importar", h("p", { class: "nota" }, "Para iniciar necesitamos tus archivos con el batch, las leyes del laboratorio y, si los tienes, densidad y Round Robin. Empieza por el batch."),
+      lista_pasos, h("div", { class: "fila", style: { marginTop: "10px", marginBottom: 0 } }, h("button", { class: "pri", onclick: () => irAPagina("Entradas") }, "Ir a Entradas"), h("button", { onclick: guiaDiamantina }, "Iniciar recorrido guiado"))),
     tarjeta("Entradas del proyecto", tabla(e.resumen, { clase: "baja" })),
     tarjeta("Avisos", h("div", null, e.avisos.length ? e.avisos.map((a) => h("p", { style: { margin: "2px 0" } }, "• " + a)) : "Sin avisos.")),
     tarjeta("Registro de actividad (auditoría)", h("pre", { class: "log" }, e.actividad.join("\n"))));
@@ -50,7 +65,7 @@ async function ddProyecto(cont) {
 /* ------------------------------------------------------------ entradas */
 async function ddEntradas(cont) {
   const r = await llamar("entradas");
-  anadir(cont, h("h1", null, "Entradas"), h("p", { class: "sub" }, "Los archivos se copian a la carpeta del proyecto (Entradas/…); el original no se modifica. Al agregar archivos se recalcula todo."));
+  anadir(cont, h("h1", null, "Entradas"), h("p", { class: "sub" }, "Sigue los pasos en orden: primero el batch, luego las leyes del laboratorio y, si los tienes, densidad y Round Robin. Los archivos se copian a la carpeta del proyecto; el original no se modifica. Al agregar archivos se recalcula todo."));
   for (const [tipo, d] of Object.entries(r.tipos)) {
     let sel = null;
     const lista = h("div", { class: "lista", style: { maxHeight: "120px" } }, d.archivos.length ? d.archivos.map((n) =>
@@ -63,8 +78,11 @@ async function ddEntradas(cont) {
       if (x.errores.length) await informar("Algunos archivos no se copiaron", x.errores.slice(0, 12).join("\n"));
       refrescar();
     };
-    anadir(cont, tarjeta(d.titulo, h("p", { class: "nota" }, d.ayuda), lista, h("div", { class: "fila", style: { marginTop: "8px" } },
-      h("button", { onclick: async () => agregar(await hacer("", () => api("dialogo_archivos", d.ext, d.varios))) }, d.varios ? "Agregar archivos…" : "Agregar archivo…"),
+    const titulo = h("div", { style: { display: "flex", alignItems: "center" } }, h("span", { class: "paso-n" }, d.paso), d.titulo,
+      h("span", { class: "badge " + (d.obligatorio ? "obl" : "") }, d.obligatorio ? "Obligatorio" : "Opcional"),
+      d.archivos.length ? h("span", { class: "badge hecho" }, `✓ ${d.archivos.length} archivo${d.archivos.length > 1 ? "s" : ""}`) : null);
+    anadir(cont, tarjeta(null, h("h2", null, titulo), h("p", { class: "nota" }, d.ayuda), lista, h("div", { class: "fila", style: { marginTop: "8px" } },
+      h("button", { class: d.archivos.length ? "" : "pri", "data-guia": "add-" + tipo, onclick: async () => agregar(await hacer("", () => api("dialogo_archivos", d.ext, d.varios))) }, d.varios ? "Agregar archivos…" : "Agregar archivo…"),
       tipo === "Leyes" ? h("button", { onclick: async () => {
         const c = await hacer("", () => api("dialogo_carpeta")); if (!c) return;
         const x = await hacer("Copiando…", () => llamar("agregar_carpeta_leyes", c)); if (x) { aviso(x.mensaje, "ok"); refrescar(); }
@@ -137,7 +155,7 @@ function ddParametrosForm(cont, datos) {
     h("p", { class: "sub" }, "Valores iniciales del informe de setiembre 2026. Se guardan en el proyecto (Parametros/parametros.json) y cada cambio queda en el registro de actividad. Nota: el LPD de Cu y Mo del informe (0.003 y 0.001) difiere del guardado en Qorec (0.03 y 0.0025); confirme cuál corresponde."),
     h("div", { class: "fila" }, h("button", { class: "pri", onclick: guardarTodo }, "Guardar y recalcular"),
       h("button", { onclick: async () => { const d = await hacer("", () => llamar("parametros_defecto")); if (d) { ddParametrosForm(cont, d); err.textContent = ""; document.querySelector(".pagina .err").textContent = "Valores del informe cargados en el formulario; presione Guardar para aplicarlos."; } } }, "Restablecer valores del informe"),
-      h("button", { onclick: async () => { const r = await hacer("", () => api("dialogo_archivos", "json", false)); if (r && r.length) { const d = await hacer("", () => llamar("parametros_importar", r[0])); if (d) { ddParametrosForm(cont, d); document.querySelector(".pagina .err").textContent = "Parámetros cargados en el formulario; presione Guardar para aplicarlos."; } } } }, "Importar parametros.json…")),
+      h("button", { "data-guia": "param-importar", onclick: async () => { const r = await hacer("", () => api("dialogo_archivos", "json", false)); if (r && r.length) { const d = await hacer("", () => llamar("parametros_importar", r[0])); if (d) { ddParametrosForm(cont, d); document.querySelector(".pagina .err").textContent = "Parámetros cargados en el formulario; presione Guardar para aplicarlos."; } } } }, "Importar parámetros…")),
     err,
     h("div", { class: "cols dos" }, tarjeta("Límites de detección (%, Ag en g/t)", g_lim), tarjeta("Duplicados (método hiperbólico)", g_dup, h("p", { class: "nota" }, "m = (2+e)/(2−e);  b = LPD × F;  f(x) = √(m²x² + b²)"))),
     h("div", { class: "cols dos" }, tarjeta("Estándares: mejor valor (BV)", g_bv), tarjeta("Blancos y valores fuera de rango", g_bl)),
@@ -216,7 +234,7 @@ async function ddAjustes(cont) {
     h("p", { class: "sub" }, "Omitir excluye la muestra y su par; Intercambiar permuta la etiqueta de control entre dos códigos (no los valores); Cambiar Control cambia el control y/o fija la muestra padre. El dato crudo no se modifica: los resultados se calculan «Original» (sin cambios) y «Con cambios»."),
     h("div", { class: "fila" }, h("button", { onclick: () => { filas.push(["", "Omitir", "", "", ""]); pintar(); } }, "Agregar fila"),
       h("button", { onclick: () => { filas = filas.filter((_, i) => !quitar.has(i)); quitar.clear(); pintar(); } }, "Quitar filas marcadas"),
-      h("button", { onclick: async () => { const r = await hacer("", () => api("dialogo_archivos", "csv", false)); if (r && r.length) { const x = await hacer("", () => llamar("bitacora_importar", r[0])); if (x) { filas = x.filas; pintar(); aviso(`${filas.length} ajustes leídos; presione «Guardar y recalcular» para aplicarlos.`); } } } }, "Importar CSV…"),
+      h("button", { "data-guia": "bitacora-importar", onclick: async () => { const r = await hacer("", () => api("dialogo_archivos", "csv", false)); if (r && r.length) { const x = await hacer("", () => llamar("bitacora_importar", r[0])); if (x) { filas = x.filas; pintar(); aviso(`${filas.length} ajustes leídos; presione «Guardar y recalcular» para aplicarlos.`); } } } }, "Importar CSV…"),
       h("button", { onclick: async () => { const r = await hacer("", () => api("dialogo_guardar", "ajustes_bitacora.csv", "csv")); if (r) { await hacer("", () => llamar("bitacora_exportar", r, filas)); aviso("Bitácora exportada.", "ok"); } } }, "Exportar CSV…"),
       h("span", { class: "espacio" }), h("button", { onclick: refrescar }, "Descartar cambios"), h("button", { class: "pri", onclick: () => guardar(false) }, "Guardar y recalcular")),
     cuerpo, error);

@@ -121,6 +121,15 @@ class Api:
                           for k, v in qp.MODOS.items()]}
 
     @seguro
+    def tour_visto(self, modo):
+        """True si el usuario ya vio (o pidio no volver a ver) el recorrido inicial de ese modulo."""
+        return bool(self._ajustes.get("tour_" + modo, False))
+
+    @seguro
+    def tour_marcar(self, modo, visto=True):
+        self._ajustes.set("tour_" + modo, bool(visto))
+
+    @seguro
     def set_tema(self, tema):
         self._ajustes.set("tema", "oscuro" if tema == "oscuro" else "claro")
 

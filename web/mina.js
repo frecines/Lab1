@@ -5,11 +5,18 @@ const MINA_ARCHIVOS = [["BD_Leyes", "BD con Leyes (hoja General)"], ["Reporte_QA
 
 async function iniciarMina(info) {
   MINA.info = info; MINA.est = await llamar("estado");
+  await montarMina(info);
+  try {
+    if (!(await api("tour_visto", "mina")) && !MINA.est.listo) guiaMina();
+  } catch (err) { /* la guia es opcional */ }
+}
+function montarMina(info) {
   return montarModulo({
     marca: "Operación mina", sub: "Muestras de blastholes", nombreProyecto: info.nombre,
     accesos: [
       { nombre: "Proyecto", botones: [{ icono: "cambiar", texto: "Cambiar", ayuda: "Cambiar proyecto / módulo", accion: cambiarProyecto },
         { icono: "carpeta", texto: "Carpeta", ayuda: "Abrir la carpeta del proyecto", accion: () => abrirRuta(MINA.info.ruta) }] },
+      { nombre: "Ayuda", botones: [{ icono: "guia", texto: "Guía", ayuda: "Recorrido inicial: qué importar y en qué botón", accion: guiaMina }] },
       { nombre: "Datos", botones: [{ icono: "subir", texto: "Importar", ayuda: "Cargar BD de leyes y reporte QAQC", accion: () => irAPagina("Importación") },
         { icono: "jugar", texto: "Procesar", ayuda: "Procesar con el rango actual", accion: minaProcesarRapido }] },
       { nombre: "Estándares", botones: [{ icono: "escudo", texto: "Parámetros", ayuda: "Parámetros de estándares", accion: minaParametrosEstandares }] },
@@ -57,7 +64,7 @@ async function minaImportacion(cont) {
   const e = MINA.est = await llamar("estado");
   const fila = (tipo, titulo) => h("div", { class: "archivo" },
     h("div", { style: { flex: 1 } }, h("div", { class: "nota" }, titulo), h("b", null, e.archivos[tipo] || "— sin archivo —")),
-    h("button", { onclick: async () => {
+    h("button", { class: e.archivos[tipo] ? "" : "pri", "data-guia": "mina-" + tipo, onclick: async () => {
       const r = await hacer("", () => api("dialogo_archivos", "excel", false));
       if (r && r.length) { await hacer("Leyendo " + nombreArchivo(r[0]) + "…", () => llamar("cargar_archivo", tipo, r[0])); refrescar(); }
     } }, e.archivos[tipo] ? "Reemplazar…" : "Seleccionar…"));
@@ -65,7 +72,7 @@ async function minaImportacion(cont) {
   const vmax = h("input", { value: e.rango[1], inputMode: "numeric", style: { width: "110px" } });
   const malla = selectorDe(["(Todas)", ...e.filtros.mallas], "(Todas)", () => {});
   const rep = selectorDe(["(Todos)", ...e.filtros.reportes], "(Todos)", () => {});
-  const proc = h("button", { class: "pri", disabled: !e.listo, onclick: async () => {
+  const proc = h("button", { class: "pri", "data-guia": "mina-procesar", disabled: !e.listo, onclick: async () => {
     const r = await hacer("Procesando…", () => llamar("procesar", vmin.value, vmax.value, malla.value, rep.value));
     if (r) { aviso(`Procesado: ${r.muestras} muestras.`, "ok"); r.avisos.forEach((a) => aviso(a, "error", 9000)); refrescar(); }
   } }, "Procesar datos");

@@ -125,6 +125,12 @@ td select{min-width:150px}
 .pagina.fija>.crece{min-height:0}
 .pagina.fija{padding-bottom:12px}
 
+/* recorrido guiado */
+.guia-resalte{position:fixed;z-index:90;border-radius:10px;box-shadow:0 0 0 9999px rgba(10,15,20,.55);outline:3px solid var(--acento);pointer-events:none;transition:all .25s;display:none}
+.guia-burbuja{position:fixed;z-index:95;width:340px;background:var(--panel);border:1px solid var(--borde);border-radius:12px;box-shadow:var(--sombra);padding:14px 16px}
+.badge{display:inline-block;font-size:11.5px;padding:1px 9px;border-radius:99px;background:var(--cab);color:var(--suave);margin-left:6px;font-weight:600;text-transform:none;letter-spacing:0}
+.badge.obl{background:var(--warn-f);color:var(--warn)} .badge.hecho{background:var(--ok-f);color:var(--ok)}
+.paso-n{display:inline-block;width:24px;height:24px;line-height:24px;text-align:center;border-radius:50%;background:var(--acento);color:var(--acento-t);font-weight:700;margin-right:8px;font-size:13px}
 /* barra de opciones a la derecha y cinta de accesos directos */
 .lateral{border-left:1px solid var(--borde)}
 .cinta{display:flex;gap:2px;background:var(--panel);border-bottom:1px solid var(--borde);padding:6px 12px 0;flex-wrap:wrap;flex-shrink:0}
