@@ -1,7 +1,10 @@
 "use strict";
 /* Modulo Perforacion diamantina. */
 const DD = { info: null, graf: { cat: "Duplicados", tipo: 0, elem: "Cu", ver: true }, lpd: { elem: "Cu", tipo: "Duplicado Pulpa", filtro: "ninguno", desde: "", hasta: "", tabla: false }, dens: { grupo: "Alteración", it: 2 }, rr: { std: null, elem: "Cu" }, datos: { batch: "Todos", tipo: "Todos", buscar: "", solo: false } };
-const DD_CATS = { Duplicados: ["Duplicado de Campo", "Duplicado Grueso (Rechazo)", "Duplicado de Pulpa"], Blancos: ["Blanco Fino", "Blanco Grueso"], Estándares: ["STD Bajo", "STD Medio", "STD Alto"], LPD: [] };
+const DD_CATS = { Duplicados: ["Duplicado de Campo", "Duplicado Grueso (Rechazo)", "Duplicado de Pulpa"], Blancos: ["Blanco Fino", "Blanco Grueso"], Estándares: ["STD Bajo", "STD Medio", "STD Alto"], LPD: [],
+  "★ Resumen del periodo": [], "★ Sesgo de estándares": [], "★ Matriz de precisión": [], "★ Matriz de contaminación": [],
+  "★ Error por batch": ["Duplicado de Campo", "Duplicado Grueso (Rechazo)", "Duplicado de Pulpa"],
+  "★ CUSUM del estándar": ["STD Bajo", "STD Medio", "STD Alto"], "★ Levey-Jennings (z)": ["STD Bajo", "STD Medio", "STD Alto"] };
 const DD_ELEM = ["Cu", "Ag", "Mo", "As", "Zn"];
 
 async function iniciarDiamantina(info) {
@@ -518,9 +521,9 @@ async function ddInforme() {
   const f = {};
   const txt = (k, etiqueta, ayuda) => [h("label", null, etiqueta), h("div", null, (f[k] = h("input", { value: d[k] ?? "", style: { width: "100%" } })), ayuda ? h("div", { class: "nota" }, ayuda) : null)];
   const area = (k, etiqueta, ayuda) => [h("label", { style: { alignSelf: "start", paddingTop: "6px" } }, etiqueta), h("div", null, (f[k] = h("textarea", { rows: 3, style: { width: "100%" } }, d[k] ?? "")), ayuda ? h("div", { class: "nota" }, ayuda) : null)];
-  const graficos = h("input", { type: "checkbox", checked: d.graficos }), anexo = h("input", { type: "checkbox", checked: d.anexo });
+  const graficos = h("input", { type: "checkbox", checked: d.graficos }), anexo = h("input", { type: "checkbox", checked: d.anexo }), clasico = h("input", { type: "checkbox", checked: !!d.grafico_clasico });
   const cuerpo = h("div", null,
-    h("p", { class: "nota" }, "Evaluación: " + d.resumen + ". Lo que deje vacío aparecerá como «[completar]» en el Word. Las fechas pueden escribirse como 02/10/2026."),
+    h("p", { class: "nota" }, "Evaluación: " + d.resumen + ". Lo que deje vacío aparecerá en el Word como texto amarillo entre corchetes [ ] (lo que debe completar o revisar el geólogo QAQC: comentarios y conclusiones). Las fechas pueden escribirse como 02/10/2026."),
     h("h2", null, "Batches del informe"),
     h("p", { class: "nota" }, "El informe se hace por cantidad de batches: marque los que van en este informe (por defecto, los del alcance de Parámetros). Las tablas, textos y gráficos se calculan solo con ellos; los parámetros guardados no cambian."),
     h("div", { class: "fila" }, h("button", { class: "chico", onclick: () => poner((x) => x.con_resultados > 0) }, "Todos"), h("button", { class: "chico", onclick: () => poner(() => false) }, "Ninguno"),
@@ -537,11 +540,12 @@ async function ddInforme() {
       area("obs_precision", "Precisión:", "causas, anomalías observadas…"), area("obs_exactitud", "Exactitud:"), area("obs_contaminacion", "Contaminación:"),
       txt("metodo_densidad", "Método de densidad:"), area("recomendaciones", "Recomendaciones:", "una por línea; se agregan como viñetas al final de las conclusiones")),
     h("p", { style: { marginTop: "12px" } }, h("label", null, graficos, " Incluir los gráficos (duplicados, estándares, blancos y densidad)")),
-    h("p", null, h("label", null, anexo, " Incluir el Anexo 1 (densidad por alteración)")));
+    h("p", null, h("label", null, anexo, " Incluir el Anexo 1 (densidad por alteración)")),
+    h("p", null, h("label", null, clasico, " Usar los gráficos clásicos (estilo anterior) en lugar del estilo nuevo")));
   const m = abrirModal({ titulo: "Informe Word — perforación diamantina", cuerpo, clase: "ancho", botones: [{ texto: "Cancelar", valor: null }, { texto: "Generar", primario: true, accion: (c) => c(true) }] });
   if (!await m.promesa) return;
   const datos = Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value]));
-  datos.graficos = graficos.checked; datos.anexo = anexo.checked;
+  datos.graficos = graficos.checked; datos.anexo = anexo.checked; datos.grafico_clasico = clasico.checked;
   datos.batches = [...elegidos].sort((p, q) => p - q);
   if (!datos.batches.length) return aviso("Seleccione al menos un batch para el informe.", "error");
   const r = await hacer("Generando el informe Word (puede tardar un minuto)…", () => llamar("informe", datos));

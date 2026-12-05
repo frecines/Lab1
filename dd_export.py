@@ -11,6 +11,7 @@ import os
 import pandas as pd
 
 import dd_calc as dc
+import estilo_graficos as eg
 import dd_params as dp
 import dd_plots as plots
 import dd_roundrobin as rrm
@@ -79,7 +80,7 @@ def figura(grafico):
     from matplotlib.figure import Figure
     fig = Figure(figsize=grafico.tamano)
     fig.estatica = True
-    grafico.dibujar(fig=fig)
+    eg.dibujar(lambda f: grafico.dibujar(fig=f), fig)
     return fig
 
 

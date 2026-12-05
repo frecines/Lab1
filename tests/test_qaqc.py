@@ -303,10 +303,10 @@ def test_reporte_referencial_sin_sesgo():
     import qaqc_plots as plots
     fig = Figure()
     plots.grafico_estandar(fig, res.estandares["STD-16"], "AG", res.conf_std["STD-16"])
-    textos = [t.get_text() for t in fig.axes[0].texts]
+    textos = [t.get_text() for t in fig.texts]            # el titulo, subtitulo y chips son texto de la figura
     assert any("Valor referencial (Provisional)" in t for t in textos)
     assert not any(t.startswith("Sesgo") for t in textos)
-    assert "(valor referencial)" in fig.axes[0].get_title()
+    assert any("(valor referencial)" in t for t in textos)
 
 
 def test_textos_informe():

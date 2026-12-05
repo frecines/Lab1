@@ -25,6 +25,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
+import estilo_graficos as eg
 import qaqc_config as cfg
 import qaqc_estandares as estandares
 
@@ -263,7 +264,7 @@ class Informe:
         from matplotlib.figure import Figure
         fig = Figure(figsize=tamano)
         fig.estatica = True          # sin tooltips (no hay ventana)
-        dibujar(fig)
+        eg.dibujar(dibujar, fig)
         buffer = io.BytesIO()
         fig.savefig(buffer, format="png", dpi=DPI_FIGURAS, bbox_inches="tight")
         buffer.seek(0)

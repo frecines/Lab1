@@ -13,6 +13,9 @@ from datetime import datetime
 
 import pandas as pd
 
+import estilo_graficos as eg
+import nuevos_graficos as ng
+from qaqc_estandares import es_referencial as es_referencial_std
 import qaqc_calc as calc
 import qaqc_config as cfg
 import qaqc_db
@@ -27,7 +30,8 @@ TITULOS = {"blanco": "Blancos", "precedente": "Muestras precedentes vs blanco",
            "duplicado": "Duplicados", "qq": "Q-Q Plot", "rd": "RD-Plot", "estandar": "Estándar",
            "historico": "Histórico por mes - Blancos y Estándares", "rma": "RMA - Laboratorio externo",
            "qq_rma": "Q-Q Plot laboratorio externo vs interno", "rd_rma": "RD-Plot laboratorio externo vs interno",
-           "cuss": "CuSS Certimin vs SGS"}
+           "cuss": "CuSS Certimin vs SGS",
+           "ba_rma": "Bland-Altman - Laboratorio externo", "sesgo_std": "Sesgo de los estándares"}
 
 
 def _plots():
@@ -333,6 +337,29 @@ class Mina:
             graficos.append((et, titulo, (10, 8), dibujar))
         return graficos
 
+    def _lista_ba_rma(self):
+        """Bland-Altman del control externo (grafico adicional, solo en la aplicacion)."""
+        graficos = []
+        for et, unidad, p in self._pares_externos():
+            graficos.append((et, f"Bland-Altman {et}", (10, 5.2), functools.partial(
+                ng.bland_altman, x=p["X"], y=p["Y"], titulo=f"Control externo — {et}: concordancia", unidad=unidad,
+                pie=f"{cfg.LAB_INTERNO} vs {cfg.LAB_EXTERNO}")))
+        return graficos
+
+    def _lista_sesgo_std(self):
+        """Sesgo de todos los estandares con valor certificado (grafico adicional)."""
+        filas = []
+        for clave, conf in self.res.conf_std.items():
+            df = self.res.estandares[clave]
+            for e in ["CU", "AG", "AS", "MO", "ZN"]:
+                bv = conf["BV"].get(e)
+                if bv is None or es_referencial_std(conf, e) or df[e].count() == 0:
+                    continue
+                s = calc.sesgo_estandar(df, conf, e)
+                filas.append({"elem": cfg.ETIQUETA[e], "std": conf["codigo"], "sesgo": s, "clase": calc.clasificar_sesgo(s).capitalize()})
+        return [("Sesgo", "Sesgo de los estándares", (10, 3 + 0.35 * max(len(filas), 1)), functools.partial(
+            ng.sesgo_barras, t4=pd.DataFrame(filas, columns=["elem", "std", "sesgo", "clase"]), pie="Operación mina"))]
+
     def _lista_cuss(self):
         plots = _plots()
         return [("CuCi vs CuSS", "LinePlot CUSS CUCI", (12, 8),
@@ -346,7 +373,11 @@ class Mina:
         return [f"Valores referenciales (CV del BV > {cfg.UMBRAL_CV_ESTANDAR}%): " + ", ".join(ref)] if ref else []
 
     def _lista(self, grupo, clave):
-        if grupo in ("rma", "qq_rma", "rd_rma", "cuss"):
+        if grupo == "sesgo_std":
+            if self.res is None:
+                raise ValueError("Primero procese los datos en Importación.")
+            return self._lista_sesgo_std()
+        if grupo in ("rma", "qq_rma", "rd_rma", "cuss", "ba_rma"):
             if self.bd_rma is None:
                 raise ValueError("Procese primero el control externo.")
             return getattr(self, "_lista_" + grupo)()
@@ -484,7 +515,8 @@ class Mina:
         acumulado = self._lista_historico(incluir_blancos=False) if datos.get("acumulado") else []
         nombre = f"Informe_de_Control_de_Calidad_{datos['mes']}{datos['anio']}.docx".replace(" ", "_")
         ruta = os.path.join(self.proyecto.resultados, nombre)
-        qaqc_informe.generar(ruta, datos, anexo, acumulado)
+        with eg.con_clasico(datos.get("grafico_clasico")):
+            qaqc_informe.generar(ruta, datos, anexo, acumulado)
         self._registrar(f"Informe generado: {ruta}")
         return {"ruta": ruta, "avisos": self._avisos_referenciales(list(self.res.conf_std))}
 

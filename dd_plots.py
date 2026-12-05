@@ -13,6 +13,8 @@ import pandas as pd
 
 import dd_calc as dc
 import dd_params as dp
+import dd_plots_clasico as clasicos
+import estilo_graficos as eg
 
 AZUL, ROJO, NARANJA, VERDE = "#2F6FB0", "#D1332E", "#E08A00", "#2E8B57"
 GRIS = "#6B7280"
@@ -53,101 +55,130 @@ def _estilo(ax):
 
 # ------------------------------------------------------------------ duplicados
 def grafico_duplicados(fig, d, tipo, e, p):
+    if eg.clasico():
+        return clasicos.grafico_duplicados(fig, d, tipo, e, p)
     titulo = f"{dp.CORTO[tipo]} - {e}"
     if d.empty:
         return _sin_datos(fig, titulo)
-    ax = fig.add_subplot(111)
+    ax = eg.preparar(fig, derecha=0.965)
     ok, mal = d[~d.error], d[d.error]
+    xmax = float(max(d.x.max(), d.y.max()))
+    cx, cy = dc.curva_hiperbolica(tipo, e, p, xmax)
+    if eg.ACTUAL["sombreado"]:
+        ax.fill_between(cx, cx, cy, color=eg.AZUL, alpha=eg.alfa(0.04), lw=0, zorder=0)
+    ax.plot([0, xmax], [0, xmax], color=eg.SUAVE, linewidth=eg.lw(1), linestyle="--", zorder=1)
+    ax.plot(cx, cy, color=eg.ROJO, linewidth=eg.lw(1.4), zorder=2)
     if len(ok):
-        pt = ax.scatter(ok.x, ok.y, s=22, color=AZUL, label="Dentro de la hipérbola", zorder=3)
+        pt = eg.puntos(ax, ok.x, ok.y, eg.AZUL)
         _tooltip(fig, pt, lambda i: f"{ok.COD_LAB.iloc[i]} (padre {ok.PARENT.iloc[i]})\n"
                                     f"mín {_f(ok.x.iloc[i])}  máx {_f(ok.y.iloc[i])}")
     if len(mal):
-        pt = ax.scatter(mal.x, mal.y, s=30, marker="x", color=ROJO, label="Error", zorder=4)
+        pt = ax.scatter(mal.x, mal.y, s=eg.s(46), facecolor="none", edgecolor=eg.ROJO,
+                        linewidth=eg.lw(1.3), zorder=4)
         _tooltip(fig, pt, lambda i: f"{mal.COD_LAB.iloc[i]} (padre {mal.PARENT.iloc[i]})\n"
                                     f"mín {_f(mal.x.iloc[i])}  máx {_f(mal.y.iloc[i])}")
-    xmax = float(max(d.x.max(), d.y.max()))
-    ax.plot([0, xmax], [0, xmax], color="#111827", linewidth=1, label="y = x")
-    cx, cy = dc.curva_hiperbolica(tipo, e, p, xmax)
-    ax.plot(cx, cy, color=ROJO, linewidth=1.3, label="Hipérbola (límite de error)")
     n, fallas = len(d), int(d.error.sum())
     te = fallas / n * 100
+    clase = dc.clase_te(te)
     e_pct, F = p["DUP"][tipo]
-    _cuadro(ax, [f"N = {n}   Errores = {fallas}", f"TE = {te:.2f} %  ({dc.clase_te(te)})",
-                 f"e = {_f(e_pct)} %   F = {_f(F)}   LPD = {_f(p['LPD'][e])}"])
-    ax.set_title(titulo, fontsize=13, pad=14)
-    ax.set_xlabel(f"Mínimo del par ({dp.UNIDAD[e]})")
-    ax.set_ylabel(f"Máximo del par ({dp.UNIDAD[e]})")
-    ax.legend(loc="lower right", fontsize=8, frameon=False)
-    _estilo(ax)
-    fig.tight_layout()
+    ax.set_xlim(0, xmax * 1.03)
+    ax.set_ylim(0, max(float(np.nanmax(cy)), xmax) * 1.03)
+    ax.annotate("límite hiperbólico", xy=(0.97, 0.97), xycoords="axes fraction", ha="right", va="top",
+                fontsize=eg.fs(8), color=eg.ROJO)
+    ax.set_xlabel(f"Valor menor del par ({dp.UNIDAD[e]})")
+    ax.set_ylabel(f"Valor mayor del par ({dp.UNIDAD[e]})")
+    eg.cabecera(fig, f"{titulo}", f"Método hiperbólico · e = {_f(e_pct)} % · F = {_f(F)} · LPD = {_f(p['LPD'][e])}",
+                [(f"TE {te:.1f} %", eg.CLASE.get(clase, eg.SUAVE)), (clase, eg.CLASE.get(clase, eg.SUAVE)),
+                 (f"N {n}", eg.SUAVE)])
+    eg.pie(fig, f"{fallas} errores de {n} pares")
 
 
 # -------------------------------------------------------------------- blancos
 def grafico_blancos(fig, d, tipo, e, p):
+    if eg.clasico():
+        return clasicos.grafico_blancos(fig, d, tipo, e, p)
     titulo = f"{dp.CORTO[tipo]} - {e}"
     if d.empty:
         return _sin_datos(fig, titulo)
-    ax = fig.add_subplot(111)
+    ax = eg.preparar(fig)
     x = np.arange(1, len(d) + 1)
-    ax.plot(x, d.valor, color="#9CA3AF", linewidth=0.8, zorder=2)
+    limite = float(d.limite.iloc[0])
+    techo = max(float(d.valor.max()), limite) * 1.15
+    eg.banda(ax, limite, techo, eg.ROJO, 0.03)
+    ax.axhline(limite, color=eg.ROJO, linestyle="--", linewidth=eg.lw(1.3), zorder=2)
+    ax.vlines(x, 0, d.valor, color="#C9D3E0", linewidth=eg.lw(1), zorder=1)
     ok, mal = ~d.error.values, d.error.values
-    pt = ax.scatter(x[ok], d.valor[ok], s=20, color=AZUL, label="OK", zorder=3)
+    pt = eg.puntos(ax, x[ok], d.valor[ok], eg.AZUL)
     _tooltip(fig, pt, lambda i, s=d[ok]: f"{s.COD_LAB.iloc[i]}\nvalor {_f(s.valor.iloc[i])}")
     if mal.any():
-        pt = ax.scatter(x[mal], d.valor[mal], s=30, color=ROJO, label="Error (≥ límite)", zorder=4)
+        pt = eg.puntos(ax, x[mal], d.valor[mal], eg.ROJO, tam=55, zorder=4)
         _tooltip(fig, pt, lambda i, s=d[mal]: f"{s.COD_LAB.iloc[i]}\nvalor {_f(s.valor.iloc[i])}")
-    limite = float(d.limite.iloc[0])
-    ax.axhline(limite, color=ROJO, linestyle="--", linewidth=1.2,
-               label=f"Límite seguro = {p['FC_BLANCO'][tipo]} × LPD = {_f(limite)}")
-    ax.axhline(p["LD"][e], color=GRIS, linestyle=":", linewidth=1, label=f"LD = {_f(p['LD'][e])}")
+        for xi, r in zip(x[mal], d[d.error].itertuples()):
+            eg.rotular(ax, xi, r.valor, r.COD_LAB, dx=5, dy=6)
+    ax.set_ylim(0, techo)
+    eg.etiquetas_sin_solape(ax, [(limite, f"Límite {_f(limite)}", eg.ROJO), (p["LD"][e], f"LD {_f(p['LD'][e])}", eg.SUAVE)])
     n, fallos = len(d), int(d.error.sum())
     te = fallos / n * 100
-    _cuadro(ax, [f"N = {n}   Fallos = {fallos}", f"TE = {te:.2f} %  ({dc.clase_blanco(te)})"],
-            xy=(0.98, 0.97), ha="right")
-    ax.set_title(titulo, fontsize=13, pad=14)
+    clase = dc.clase_blanco(te)
     ax.set_xlabel("Muestras en orden de envío")
     ax.set_ylabel(f"{e} ({dp.UNIDAD[e]})")
-    ax.legend(loc="upper left", fontsize=8, frameon=False)
-    _estilo(ax)
-    fig.tight_layout()
+    eg.cabecera(fig, titulo, f"Límite seguro = {p['FC_BLANCO'][tipo]} × LPD = {_f(limite)} {dp.UNIDAD[e]}",
+                [(f"TE {te:.1f} %", eg.CLASE.get(clase, eg.SUAVE)), (clase, eg.CLASE.get(clase, eg.SUAVE)),
+                 (f"N {n}", eg.SUAVE)])
+    eg.pie(fig, f"{fallos} fallos de {n} blancos")
 
 
 # ------------------------------------------------------------------ estandares
 def grafico_estandar(fig, d, tipo, e, p, exactitud=None):
+    if eg.clasico():
+        return clasicos.grafico_estandar(fig, d, tipo, e, p, exactitud)
     titulo = f"{dp.CORTO[tipo]} ({dp.NOMBRE_STD[tipo]}) - {e}"
     if d.empty:
         return _sin_datos(fig, titulo)
-    ax = fig.add_subplot(111)
-    ax.plot(d.orden, d.valor, color="#9CA3AF", linewidth=0.8, zorder=2)
+    ax = eg.preparar(fig)
+    f = d.iloc[0]
+    eg.banda(ax, f.menos3, f.mas3, eg.ROJO, 0.02)
+    eg.banda(ax, f.menos2, f.mas2, eg.AMBAR, 0.04)
+    ax.axhline(f.media, color=eg.VERDE, linewidth=eg.lw(1.4), zorder=2)
+    for v, c in ((f.mas2, eg.AMBAR), (f.menos2, eg.AMBAR), (f.mas3, eg.ROJO), (f.menos3, eg.ROJO)):
+        ax.axhline(v, color=c, linestyle="--", linewidth=eg.lw(1), zorder=2)
+    if pd.notna(f.BV):
+        ax.axhline(f.BV, color=eg.TINTA, linestyle=":", linewidth=eg.lw(1.1), zorder=2)
+    ax.plot(d.orden, d.valor, color="#B8BEC8", linewidth=eg.lw(0.9), zorder=2)
     normal = ~(d.a | d.b | d.c)
     sosp = (d.a | d.c) & ~d.b
-    pt = ax.scatter(d.orden[normal], d.valor[normal], s=20, color=AZUL, label="OK", zorder=3)
+    pt = eg.puntos(ax, d.orden[normal], d.valor[normal], eg.AZUL)
     _tooltip(fig, pt, lambda i, s=d[normal]: f"{s.COD_LAB.iloc[i]}\nvalor {_f(s.valor.iloc[i])}")
     if sosp.any():
-        pt = ax.scatter(d.orden[sosp], d.valor[sosp], s=30, color=NARANJA,
-                        label="Sospechoso (±2SD)", zorder=4)
+        pt = eg.puntos(ax, d.orden[sosp], d.valor[sosp], eg.AMBAR, tam=40, zorder=4)
         _tooltip(fig, pt, lambda i, s=d[sosp]: f"{s.COD_LAB.iloc[i]}\nvalor {_f(s.valor.iloc[i])}")
     if d.b.any():
-        pt = ax.scatter(d.orden[d.b], d.valor[d.b], s=36, color=ROJO, label="Outlier (±3SD)", zorder=5)
+        pt = eg.puntos(ax, d.orden[d.b], d.valor[d.b], eg.ROJO, tam=58, zorder=5)
         _tooltip(fig, pt, lambda i, s=d[d.b]: f"{s.COD_LAB.iloc[i]}\nvalor {_f(s.valor.iloc[i])}")
-    f = d.iloc[0]
-    for valor, color, estilo, nombre in (
-            (f.BV, "#111827", "-", f"B.V. = {_f(f.BV)}"), (f.media, VERDE, "-", f"Media = {_f(f.media)}"),
-            (f.mas2, NARANJA, "--", "±2SD"), (f.menos2, NARANJA, "--", None),
-            (f.mas3, ROJO, "--", "±3SD"), (f.menos3, ROJO, "--", None)):
-        ax.axhline(valor, color=color, linestyle=estilo, linewidth=1.1, label=nombre)
-    lineas = [f"N = {len(d)}   Outliers (MFC) = {int(d.b.sum())}"]
-    if exactitud is not None and len(exactitud):
-        r = exactitud.iloc[0]
-        lineas.append(f"Sesgo = {r.sesgo:.2f} %  ({r.clase})   CV = {r.CV:.2f} %")
-    _cuadro(ax, lineas, xy=(0.98, 0.03), va="bottom", ha="right")
-    ax.set_title(titulo, fontsize=13, pad=14)
+        for r in d[d.b].itertuples():
+            eg.rotular(ax, r.orden, r.valor, r.COD_LAB)
+    ax.margins(x=0.01)
+    amp = (f.mas3 - f.menos3) if pd.notna(f.mas3 - f.menos3) and f.mas3 != f.menos3 else max(abs(f.media) * 0.1, 1e-6)
+    lo, hi = min(d.valor.min(), f.menos3), max(d.valor.max(), f.mas3)
+    if np.isfinite(lo) and np.isfinite(hi):
+        ax.set_ylim(lo - 0.02 * amp, hi + 0.02 * amp)
+    rotulos = [(f.media, f"Media {_f(f.media)}", eg.VERDE), (f.mas2, "+2SD", eg.AMBAR), (f.menos2, "−2SD", eg.AMBAR),
+               (f.mas3, "+3SD", eg.ROJO), (f.menos3, "−3SD", eg.ROJO)]
+    if pd.notna(f.BV):
+        rotulos.append((f.BV, f"BV {_f(f.BV)}", eg.TINTA))
+    eg.etiquetas_sin_solape(ax, rotulos)
     ax.set_xlabel("Muestras en orden de envío")
     ax.set_ylabel(f"{e} ({dp.UNIDAD[e]})")
-    ax.legend(loc="upper left", fontsize=8, ncol=3, frameon=False)
-    _estilo(ax)
-    fig.tight_layout()
+    chips = []
+    sub = f"Carta de control · {len(d)} muestras"
+    if exactitud is not None and len(exactitud):
+        r = exactitud.iloc[0]
+        c = eg.CLASE.get(r.clase, eg.SUAVE)
+        chips = [(f"Sesgo {r.sesgo:.2f} %", c), (r.clase, c), (f"CV {r.CV:.2f} %", eg.AZUL),
+                 (f"MFC {int(d.b.sum())}", eg.AMBAR if d.b.sum() else eg.VERDE)]
+        sub += f" · B.V. {_f(f.BV)}"
+    eg.cabecera(fig, titulo, sub, chips)
+    eg.pie(fig, "Naranja: sospechoso (±2SD) · Rojo: fuera de control (±3SD)")
 
 
 # ------------------------------------------------------------------------- LPD

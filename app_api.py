@@ -12,6 +12,7 @@ import threading
 import traceback
 from datetime import datetime
 
+import estilo_graficos as eg
 import qaqc_proyecto as qp
 import web_util as wu
 
@@ -42,6 +43,43 @@ class Ajustes:
                 json.dump(self.datos, f, ensure_ascii=False, indent=2)
         except OSError:
             pass
+
+
+def _demos_estilo():
+    """Graficos sinteticos (estandar y duplicados) para previsualizar el estilo."""
+    import functools
+
+    import numpy as np
+    import pandas as pd
+
+    import dd_params as dp
+    import dd_plots
+    rng = np.random.default_rng(7)
+    n, mu, sd = 70, 0.241, 0.0045
+    v = mu + rng.normal(0, sd * 0.9, n)
+    v[[12, 40]] += 3.4 * sd
+    v[[25, 55]] -= 2.4 * sd
+    z = (v - mu) / sd
+    est = pd.DataFrame({"orden": np.arange(1, n + 1), "valor": v, "COD_LAB": [f"L{i:05d}" for i in range(n)],
+                        "a": np.abs(z) > 2, "b": np.abs(z) > 3, "c": False, "BV": 0.2411, "media": mu,
+                        "mas2": mu + 2 * sd, "menos2": mu - 2 * sd, "mas3": mu + 3 * sd, "menos3": mu - 3 * sd})
+    ex = pd.DataFrame({"sesgo": [0.97], "clase": ["Aceptable"], "CV": [2.06]})
+    p = dp.normalizar({})
+    x = np.sort(rng.lognormal(-1.6, 0.9, 90))
+    y = x * (1 + rng.normal(0, 0.05, 90)) + rng.normal(0, 0.004, 90)
+    y[[10, 40, 70]] *= 1.6
+    dup = pd.DataFrame({"x": np.minimum(x, y), "y": np.maximum(x, y), "COD_LAB": [f"D{i:05d}" for i in range(90)],
+                        "PARENT": [f"P{i:05d}" for i in range(90)]})
+    cx, cy = dp_curva(dup, p)
+    dup["error"] = dup.y > np.interp(dup.x, cx, cy)
+    return [(functools.partial(dd_plots.grafico_estandar, d=est, tipo=dp.T_SB, e="Cu", p=p, exactitud=ex), (10, 5.2)),
+            (functools.partial(dd_plots.grafico_duplicados, d=dup, tipo=dp.T_DC, e="Cu", p=p), (7, 6.4))]
+
+
+def dp_curva(dup, p):
+    import dd_calc as dc
+    import dd_params as dp
+    return dc.curva_hiperbolica(dp.T_DC, "Cu", p, float(dup.y.max()))
 
 
 SUBCARPETA_MODO = {"mina": "Mina", "diamantina": "Perforacion diamantina"}
@@ -111,6 +149,27 @@ class Api:
         self._sesion = None
         self._proyecto = None
         self._cerrojo = threading.RLock()
+        eg.configurar(self._ajustes.get("estilo_graficos"))      # estilo de graficos del usuario
+
+    # ---------------------------------------------------- estilo de graficos
+    @seguro
+    def estilo_leer(self):
+        """Configuracion activa, la predeterminada y los limites de cada ajuste."""
+        return {"actual": dict(eg.ACTUAL), "defecto": dict(eg.DEFECTO),
+                "limites": {k: list(v) for k, v in eg.LIMITES.items()}}
+
+    @seguro
+    def estilo_guardar(self, cfg):
+        """Guarda el estilo: se usa en pantalla, al guardar PNG y en los informes Word."""
+        actual = eg.configurar(cfg)
+        self._ajustes.set("estilo_graficos", actual)
+        return actual
+
+    @seguro
+    def estilo_demo(self, cfg):
+        """Dos graficos de ejemplo con la configuracion indicada (sin guardarla)."""
+        with eg.con_config(cfg):
+            return [wu.figura_web(f, tam, tips=False) for f, tam in _demos_estilo()]
 
     # ------------------------------------------------------------- selector
     @seguro

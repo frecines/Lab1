@@ -350,3 +350,11 @@ por lo que no se evalúan (el registro de actividad lo avisa); se pueden agregar
 
 `FECHA_LIMITE` en `qaqc_config.py` (1 de diciembre de 2026) mantiene el bloqueo por fecha
 de la versión original; poner `None` para desactivarlo.
+
+## Estilo de los gráficos
+
+- Un solo estilo para Mina y Perforación diamantina (`estilo_graficos.py`): títulos con indicadores (chips), bandas ±2SD/±3SD muy tenues, etiquetas directas en las líneas.
+- **Estilo de gráficos** (botón arriba a la derecha): tamaño de puntos, textos y líneas, intensidad del sombreado, mostrar/ocultar el sombreado y los códigos de muestras erróneas (los duplicados nunca llevan códigos). Se guarda en el equipo y se usa en pantalla, PNG e informes Word. «Restablecer predeterminado» vuelve a los valores iniciales.
+- Al generar un informe se puede elegir **gráficos clásicos** (estilo anterior).
+- Gráficos adicionales (marcados con ★, solo en la aplicación, no van al informe): diamantina — resumen del periodo, sesgo de estándares, matrices de precisión y contaminación, error por batch, CUSUM y Levey-Jennings; mina — Bland-Altman del control externo y sesgo de estándares.
+- En el informe de diamantina, lo que debe completar el geólogo QAQC (comentarios, conclusiones, campos vacíos) sale como texto amarillo entre corchetes `[ ]`.

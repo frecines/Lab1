@@ -11,6 +11,8 @@ bloque copiado por cada elemento; ahora hay una funcion por tipo de grafico.
 import numpy as np
 import pandas as pd
 
+import estilo_graficos as eg
+import qaqc_plots_clasico as clasicos
 import qaqc_config as cfg
 from qaqc_calc import curva_hiperbolica, recta_rma, sesgo_estandar
 from qaqc_estandares import categoria_cv, es_referencial
@@ -46,44 +48,59 @@ def _fmt(valor, decimales=3):
 
 
 def _marcar_meses(ax, d):
-    """Linea vertical al inicio de cada mes y su nombre en el centro."""
+    """Linea vertical tenue al inicio de cada mes y su nombre en la parte baja."""
     if "MES" not in d or d["MES"].isna().all():
         return
     meses = d["MES"].astype(str)
     bloque = meses.ne(meses.shift()).cumsum()
     ymin = ax.get_ylim()[0]
     for _, grupo in d.groupby(bloque, sort=False):
-        ax.axvline(grupo["SAMPLE_ID"].iloc[0], color="gray", linestyle="--")
+        ax.axvline(grupo["SAMPLE_ID"].iloc[0], color=eg.BORDE, linestyle="--", linewidth=eg.lw(0.9), zorder=1)
         ax.annotate(str(grupo["MES"].iloc[0]), xy=(grupo["SAMPLE_ID"].mean(), ymin),
-                    xytext=(0, -10), textcoords="offset points",
-                    ha="center", va="top", fontsize=10)
+                    xytext=(0, -6), textcoords="offset points",
+                    ha="center", va="top", fontsize=eg.fs(8.5), color=eg.SUAVE)
 
 
-def _serie_temporal(fig, ax, d, col, etiqueta, **estilo):
-    ax.plot(d["SAMPLE_ID"], d[col], "-", color=estilo.get("color", "gray"), zorder=2)
-    puntos = ax.scatter(d["SAMPLE_ID"], d[col], label=etiqueta, zorder=3,
-                        color=estilo.get("relleno", "yellow"),
-                        edgecolor=estilo.get("color", "gray"))
+def _serie_temporal(fig, ax, d, col, etiqueta, color=None, **_):
+    """Linea gris + puntos azules (la serie en orden de envio)."""
+    ax.plot(d["SAMPLE_ID"], d[col], "-", color="#B8BEC8", linewidth=eg.lw(0.9), zorder=2)
+    puntos = eg.puntos(ax, d["SAMPLE_ID"], d[col], eg.AZUL)
     _tooltip(fig, puntos, lambda i: f"SAMPLE_ID: {d['SAMPLE_ID'].iloc[i]}\n"
                                     f"{etiqueta}: {_fmt(d[col].iloc[i], 4)}")
+    return puntos
 
 
 # ----------------------------------------------------------------- blancos
 def grafico_blanco(fig, df, elemento, titulo, tasa_error, meses=False):
+    if eg.clasico():
+        return clasicos.grafico_blanco(fig, df, elemento, titulo, tasa_error, meses)
     d = df.dropna(subset=[elemento])
     if d.empty:
         return _sin_datos(fig, titulo)
-    ax = fig.add_subplot(111)
+    ax = eg.preparar(fig)
+    mav = float(d[f"{elemento}_MAV"].iloc[0])
+    techo = max(float(d[elemento].max()), mav) * 1.15
+    eg.banda(ax, mav, techo, eg.ROJO, 0.03)
+    ax.axhline(mav, color=eg.ROJO, linestyle="--", linewidth=eg.lw(1.3), zorder=2)
     _serie_temporal(fig, ax, d, elemento, cfg.ETIQUETA[elemento])
-    ax.axhline(d[f"{elemento}_MAV"].iloc[0], color="red", label="Max Accepted Value")
-    ax.set_title(titulo, fontsize=14, pad=20)
-    ax.set_ylabel("Values")
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=2)
-    _anotar(ax, f"Error: {_fmt(tasa_error, 2)}%", (0.75, -0.25))
+    err = d[f"{elemento}_ERR"] == 1 if f"{elemento}_ERR" in d else d[elemento] > mav
+    if err.any():
+        pt = eg.puntos(ax, d["SAMPLE_ID"][err], d[elemento][err], eg.ROJO, tam=55, zorder=4)
+        _tooltip(fig, pt, lambda i, s=d[err]: f"SAMPLE_ID: {s['SAMPLE_ID'].iloc[i]}\n"
+                                              f"{cfg.ETIQUETA[elemento]}: {_fmt(s[elemento].iloc[i], 4)}")
+        for r in d[err].itertuples():
+            eg.rotular(ax, r.SAMPLE_ID, getattr(r, elemento), r.SAMPLE_ID, dx=5, dy=6)
+    ax.set_ylim(min(0, float(d[elemento].min())), techo)
+    eg.etiquetas_sin_solape(ax, [(mav, f"Máx. aceptado {_fmt(mav, 4)}", eg.ROJO)])
+    ax.set_xlabel("Muestras (SAMPLE_ID)" if not meses else "")
+    ax.set_ylabel(cfg.ETIQUETA[elemento])
+    clase = "INACEPTABLE" if pd.notna(tasa_error) and tasa_error > cfg.UMBRAL_FALLOS_BLANCO else "ACEPTABLE"
+    eg.cabecera(fig, titulo, f"Límite seguro = {_fmt(mav, 4)} · {len(d)} muestras",
+                [(f"Error {_fmt(tasa_error, 2)} %", eg.color_clase(clase)), (clase.capitalize(), eg.color_clase(clase))])
+    eg.pie(fig, "Rojo: sobre el máximo aceptado")
     if meses:
         _marcar_meses(ax, d)
-    ax.set_xticklabels([])
-    fig.tight_layout()
+        ax.set_xticklabels([])
 
 
 def grafico_precedente(fig, df, elemento, titulo):
@@ -112,36 +129,43 @@ def grafico_precedente(fig, df, elemento, titulo):
 
 # -------------------------------------------------------------- duplicados
 def grafico_duplicado(fig, df, elemento, conf, tasa_error):
+    if eg.clasico():
+        return clasicos.grafico_duplicado(fig, df, elemento, conf, tasa_error)
     titulo = f"{conf['titulo']} {elemento}"
     d = df.dropna(subset=[f"{elemento}_ERR"])
     if d.empty:
         return _sin_datos(fig, titulo)
     et = cfg.ETIQUETA[elemento]
-    ax = fig.add_subplot(111)
-    for valor, color, marcador, nombre in [(0, "orange", "o", elemento),
-                                           (1, "red", "x", f"{elemento} Error")]:
+    ax = eg.preparar(fig, derecha=0.965)
+    xmax = d[f"{elemento}_MAX"].max()
+    cx, cy = curva_hiperbolica(conf, elemento, xmax)
+    if eg.ACTUAL["sombreado"]:
+        ax.fill_between(cx, cx, cy, color=eg.AZUL, alpha=eg.alfa(0.04), lw=0, zorder=0)
+    ax.plot([0, xmax], [0, xmax], color=eg.SUAVE, linewidth=eg.lw(1), linestyle="--", zorder=1)
+    ax.plot(cx, cy, color=eg.ROJO, linewidth=eg.lw(1.4), zorder=2)
+    for valor in (0, 1):
         sub = d[d[f"{elemento}_ERR"] == valor]
         if sub.empty:
             continue
-        puntos = ax.scatter(sub[f"{elemento}_MIN"], sub[f"{elemento}_MAX"],
-                            color=color, marker=marcador, s=20, label=nombre)
-        # Cada grupo usa su propio sub-DataFrame (antes el tooltip mostraba
-        # el SAMPLE_ID de otra fila).
+        if valor == 0:
+            puntos = eg.puntos(ax, sub[f"{elemento}_MIN"], sub[f"{elemento}_MAX"], eg.AZUL)
+        else:
+            puntos = ax.scatter(sub[f"{elemento}_MIN"], sub[f"{elemento}_MAX"], s=eg.s(46), facecolor="none",
+                                edgecolor=eg.ROJO, linewidth=eg.lw(1.3), zorder=4)
+        # Cada grupo usa su propio sub-DataFrame (el tooltip debe mostrar el SAMPLE_ID de su fila).
         _tooltip(fig, puntos, lambda i, s=sub: (
             f"SAMPLE_ID: {s['SAMPLE_ORIG'].iloc[i]}\n"
             f"{et} MAX: {_fmt(s[f'{elemento}_MAX'].iloc[i])}\n"
             f"{et} MIN: {_fmt(s[f'{elemento}_MIN'].iloc[i])}"))
-    xmax = d[f"{elemento}_MAX"].max()
-    ax.plot([0, xmax], [0, xmax], color="black", label="Y=X")
-    ax.plot(*curva_hiperbolica(conf, elemento, xmax), color="red",
-            label=f"Fun. Hiper {et}")
-    ax.set_title(titulo, fontsize=14, pad=20)
-    ax.set_xlabel("Valor Minimo")
-    ax.set_ylabel("Valor Maximo")
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=3)
-    _anotar(ax, f"Error: {_fmt(tasa_error, 2)}%", (0.7, 0.1))
-    ax.grid(color="gray", linestyle="-", linewidth=0.5)
-    fig.tight_layout()
+    ax.set_xlim(0, xmax * 1.03)
+    ax.set_ylim(0, max(float(np.nanmax(cy)), xmax) * 1.03)
+    ax.annotate("límite hiperbólico", xy=(0.97, 0.97), xycoords="axes fraction", ha="right", va="top",
+                fontsize=eg.fs(8), color=eg.ROJO)
+    ax.set_xlabel("Valor mínimo del par")
+    ax.set_ylabel("Valor máximo del par")
+    eg.cabecera(fig, titulo, f"Método hiperbólico · {len(d)} pares",
+                [(f"Error {_fmt(tasa_error, 2)} %", eg.AZUL), (f"N {len(d)}", eg.SUAVE)])
+    eg.pie(fig, f"{int((d[f'{elemento}_ERR'] == 1).sum())} pares fuera de la hipérbola")
 
 
 def grafico_qq(fig, x, y, titulo, xlabel, ylabel, nombre_x, nombre_y,
@@ -187,6 +211,8 @@ def grafico_rd(fig, df, col_prom, col_rd, titulo, etiqueta, id_col="SAMPLE_ID"):
 
 # -------------------------------------------------------------- estandares
 def grafico_estandar(fig, df, elemento, conf, meses=False):
+    if eg.clasico():
+        return clasicos.grafico_estandar(fig, df, elemento, conf, meses)
     et = cfg.ETIQUETA[elemento]
     mh, de, bv = conf["MH"][elemento], conf["DE"][elemento], conf["BV"].get(elemento)
     referencial = bv is not None and es_referencial(conf, elemento)
@@ -194,32 +220,53 @@ def grafico_estandar(fig, df, elemento, conf, meses=False):
     d = df.dropna(subset=[elemento])
     if d.empty:
         return _sin_datos(fig, titulo)
-    ax = fig.add_subplot(111)
-    _serie_temporal(fig, ax, d, elemento, et, color="blue", relleno="blue")
-    lineas = [(mh, "orange", f"Media Historica {et}", "-")]
+    ax = eg.preparar(fig)
+    eg.banda(ax, mh - 3 * de, mh + 3 * de, eg.ROJO, 0.02)
+    eg.banda(ax, mh - 2 * de, mh + 2 * de, eg.AMBAR, 0.04)
+    ax.axhline(mh, color=eg.VERDE, linewidth=eg.lw(1.4), zorder=2)
+    for v, c in ((mh + 2 * de, eg.AMBAR), (mh - 2 * de, eg.AMBAR), (mh + 3 * de, eg.ROJO), (mh - 3 * de, eg.ROJO)):
+        ax.axhline(v, color=c, linestyle="--", linewidth=eg.lw(1), zorder=2)
     if bv is not None:
-        lineas.append((bv, "black", f"BV {et} (referencial)" if referencial else f"BV {et}",
-                       "--" if referencial else "-"))
-    lineas += [(mh + 2 * de, "brown", "MH+2DE", "-"), (mh - 2 * de, "brown", "MH-2DE", "-"),
-               (mh - 3 * de, "red", "MH-3DE", "-"), (mh + 3 * de, "red", "MH+3DE", "-")]
-    for valor, color, nombre, estilo in lineas:
-        ax.axhline(valor, color=color, linestyle=estilo, label=nombre)
-    ax.set_title(titulo, fontsize=14, pad=20)
-    ax.set_ylabel("Values")
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=3)
-    ax.grid(color="gray", linestyle="-", linewidth=0.5)
+        ax.axhline(bv, color=eg.TINTA, linestyle=":" if not referencial else "-.", linewidth=eg.lw(1.1), zorder=2)
+    _serie_temporal(fig, ax, d, elemento, et)
+    z = (d[elemento] - mh).abs()
+    sosp, fuera = (z > 2 * de) & (z <= 3 * de), z > 3 * de
+    for mascara, color, tam in ((sosp, eg.AMBAR, 40), (fuera, eg.ROJO, 58)):
+        if mascara.any():
+            pt = eg.puntos(ax, d["SAMPLE_ID"][mascara], d[elemento][mascara], color, tam=tam, zorder=4)
+            _tooltip(fig, pt, lambda i, s=d[mascara]: f"SAMPLE_ID: {s['SAMPLE_ID'].iloc[i]}\n"
+                                                      f"{et}: {_fmt(s[elemento].iloc[i], 4)}")
+    for r in d[fuera].itertuples():
+        eg.rotular(ax, r.SAMPLE_ID, getattr(r, elemento), r.SAMPLE_ID)
+    ax.margins(x=0.01)
+    rango = 6 * de or 1
+    ax.set_ylim(min(d[elemento].min(), mh - 3 * de) - 0.03 * rango, max(d[elemento].max(), mh + 3 * de) + 0.03 * rango)
+    rotulos = [(mh, f"Media {_fmt(mh, 4)}", eg.VERDE), (mh + 2 * de, "+2SD", eg.AMBAR), (mh - 2 * de, "−2SD", eg.AMBAR),
+               (mh + 3 * de, "+3SD", eg.ROJO), (mh - 3 * de, "−3SD", eg.ROJO)]
+    if bv is not None:
+        rotulos.append((bv, f"BV {_fmt(bv, 4)}", eg.TINTA))
+    eg.etiquetas_sin_solape(ax, rotulos)
+    ax.set_xlabel("Muestras (SAMPLE_ID)" if not meses else "")
+    ax.set_ylabel(et)
+    chips, sub = [], f"Carta de control · {len(d)} muestras"
     if referencial:
         cv = conf["CV"][elemento]
-        ax.text(0.5, 1.015, f"Valor referencial ({categoria_cv(cv)}): CV del BV {cv:.2f}% > "
-                f"{cfg.UMBRAL_CV_ESTANDAR}%",
-                transform=ax.transAxes, ha="center", va="bottom", fontsize=10,
-                color="#1F4E9A", style="italic")
+        sub = f"Valor referencial ({categoria_cv(cv)}): CV del BV {cv:.2f}% > {cfg.UMBRAL_CV_ESTANDAR}%"
     elif bv is not None:
-        _anotar(ax, f"Sesgo: {_fmt(sesgo_estandar(d, conf, elemento), 2)}%", (0.8, -0.25))
+        ses = sesgo_estandar(d, conf, elemento)
+        clase = cfg_clase(ses)
+        chips = [(f"Sesgo {_fmt(ses, 2)} %", eg.color_clase(clase)), (clase.capitalize(), eg.color_clase(clase))]
+    chips.append((f"Fuera ±3SD: {int(fuera.sum())}", eg.ROJO if fuera.any() else eg.VERDE))
+    eg.cabecera(fig, titulo, sub, chips)
+    eg.pie(fig, "Naranja: sospechoso (±2SD) · Rojo: fuera de control (±3SD)")
     if meses:
         _marcar_meses(ax, d)
-    ax.set_xticklabels([])
-    fig.tight_layout()
+        ax.set_xticklabels([])
+
+
+def cfg_clase(sesgo):
+    from qaqc_calc import clasificar_sesgo
+    return clasificar_sesgo(sesgo)
 
 
 # --------------------------------------------------------- control externo

@@ -120,7 +120,7 @@ async function minaEstandares(cont) {
   const sel = selectorDe(MINA.est.estandares.map((s) => [s.clave, s.texto]), clave, (v) => (clave = v));
   anadir(cont, 
     h("div", { class: "fila" }, sel, h("button", { disabled: !clave, onclick: () => minaGraficos("estandar", clave) }, "Gráficos del estándar"),
-      h("button", { onclick: () => minaGraficos("historico") }, "Histórico por mes"), h("span", { class: "espacio" }),
+      h("button", { onclick: () => minaGraficos("historico") }, "Histórico por mes"), h("button", { title: "Gráfico adicional (solo en la aplicación)", onclick: () => minaGraficos("sesgo_std") }, "★ Sesgo de estándares"), h("span", { class: "espacio" }),
       h("button", { onclick: minaParametrosEstandares }, "Parámetros de estándares…")),
     tarjeta("Resumen por estándar", tabla(t.Estandares, { clase: "baja" })),
     tarjeta("Resumen por analito", tabla(t["Estandares por Analito"], { clase: "alta" })),
@@ -221,7 +221,7 @@ async function minaExterno(cont) {
     !e.procesado ? h("p", { class: "nota" }, "Procese primero los datos en Importación.") : null);
   if (tab) anadir(cont, 
     tarjeta("Resumen SGS vs Certimin", tabla(tab, { clase: "alta" })),
-    botonesGraf(["Gráficos RMA", "rma"], ["Q-Q Plot", "qq_rma"], ["RD-Plot", "rd_rma"], ["CuSS / CuCi", "cuss"]),
+    botonesGraf(["Gráficos RMA", "rma"], ["Q-Q Plot", "qq_rma"], ["RD-Plot", "rd_rma"], ["CuSS / CuCi", "cuss"], ["★ Bland-Altman", "ba_rma"]),
     h("div", { class: "fila" }, h("button", { onclick: async () => { const r = await hacer("Exportando…", () => llamar("exportar_externo")); if (r) aviso("Exportado: " + r.ruta, "ok", 8000); } }, "Exportar Excel de control externo")));
 }
 
@@ -259,16 +259,17 @@ async function minaGenerarInforme() {
   if (!d) return;
   const f = {};
   const txt = (clave, etiqueta) => campo(etiqueta, (f[clave] = h("input", { value: d[clave], style: { width: "100%" } })));
-  const anexo = h("input", { type: "checkbox", checked: d.anexo }), acumulado = h("input", { type: "checkbox", checked: d.acumulado });
+  const anexo = h("input", { type: "checkbox", checked: d.anexo }), acumulado = h("input", { type: "checkbox", checked: d.acumulado }), clasico = h("input", { type: "checkbox", checked: !!d.grafico_clasico });
   const cuerpo = h("div", null, h("div", { class: "form" },
     txt("para", "A:"), txt("de", "De:"), txt("fecha", "Fecha del memo:"), txt("mes", "Mes del informe:"), txt("anio", "Año:"),
     txt("periodo_desde", "Datos desde:"), txt("periodo_hasta", "Datos hasta:")),
     h("p", null, h("label", null, anexo, " Incluir Anexo A con los gráficos")), h("p", null, h("label", null, acumulado, " Incluir gráficos históricos de estándares (Análisis del acumulado)")),
+    h("p", null, h("label", null, clasico, " Usar los gráficos clásicos (estilo anterior) en lugar del estilo nuevo")), h("p", { class: "nota" }, "El texto en amarillo [entre corchetes] es lo que debe completar o revisar el geólogo QAQC."),
     d.externo ? null : h("p", { class: "nota" }, "El control externo no está procesado: esa sección quedará pendiente."));
   const r = await abrirModal({ titulo: "Informe de Control de Calidad", cuerpo, botones: [{ texto: "Cancelar", valor: null }, { texto: "Generar", primario: true, accion: (c) => c(true) }] }).promesa;
   if (!r) return;
   const datos = Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value.trim()]));
-  datos.anexo = anexo.checked; datos.acumulado = acumulado.checked;
+  datos.anexo = anexo.checked; datos.acumulado = acumulado.checked; datos.grafico_clasico = clasico.checked;
   const res = await hacer("Generando informe Word (puede tardar un minuto)…", () => llamar("informe", datos));
   if (!res) return;
   res.avisos.forEach((a) => aviso(a, "", 9000));

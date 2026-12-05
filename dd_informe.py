@@ -20,6 +20,7 @@ from datetime import datetime
 
 import docx
 import pandas as pd
+from docx.enum.text import WD_COLOR_INDEX
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm
@@ -457,6 +458,8 @@ def generar(ruta, est, datos, incluir_graficos=True, incluir_anexo=True, avance=
     inf.p("texto", txt)
     if str(datos.get("obs_precision", "")).strip():
         inf.p("texto", datos["obs_precision"].strip())
+    else:
+        inf.p("texto", "[Geólogo QAQC: escriba aquí su comentario sobre la precisión (causas, anomalías observadas, acciones)]")
     if c["ajustes"]["precision"]:
         inf.p("texto", c["ajustes"]["precision"])
     inf.p("texto", f"Por otro lado, los duplicados gruesos presentan una precisión {frase_clases(filas_cls(sub[DG]))} y "
@@ -495,6 +498,8 @@ def generar(ruta, est, datos, incluir_graficos=True, incluir_anexo=True, avance=
     inf.p("texto", txt)
     if str(datos.get("obs_exactitud", "")).strip():
         inf.p("texto", datos["obs_exactitud"].strip())
+    else:
+        inf.p("texto", "[Geólogo QAQC: escriba aquí su comentario sobre la exactitud (causas, anomalías observadas, acciones)]")
     if c["ajustes"]["exactitud"]:
         inf.p("texto", c["ajustes"]["exactitud"])
     inf.vacio()
@@ -537,6 +542,8 @@ def generar(ruta, est, datos, incluir_graficos=True, incluir_anexo=True, avance=
               ", lo que indica posible contaminación durante la preparación o el análisis.")
     if str(datos.get("obs_contaminacion", "")).strip():
         inf.p("texto", datos["obs_contaminacion"].strip())
+    else:
+        inf.p("texto", "[Geólogo QAQC: escriba aquí su comentario sobre la contaminación (causas, anomalías observadas, acciones)]")
     if c["ajustes"]["contaminacion"]:
         inf.p("texto", c["ajustes"]["contaminacion"])
     inf.vacio()
@@ -726,6 +733,8 @@ def generar(ruta, est, datos, incluir_graficos=True, incluir_anexo=True, avance=
     for linea in str(datos.get("recomendaciones", "")).splitlines():
         if linea.strip():
             inf.p("texto", "- " + linea.strip().lstrip("-• ").strip())
+    if not str(datos.get("recomendaciones", "")).strip():
+        inf.p("texto", "- [Geólogo QAQC: escriba aquí sus conclusiones finales y recomendaciones]")
 
     # ---- anexo: densidad por alteracion
     if dens is not None and incluir_anexo and incluir_graficos:
@@ -741,12 +750,41 @@ def generar(ruta, est, datos, incluir_graficos=True, incluir_anexo=True, avance=
             inf.leyenda_grafico(f"Gráfico {inf.n_graf}. {nombre}")
             _imagen(inf, gd, 15)
 
+    resaltar_pendientes(inf.doc)
     os.makedirs(os.path.dirname(ruta), exist_ok=True)
     inf.doc.save(ruta)
     return ruta
 
 
 # ------------------------------------------------------------------ utilidades
+def resaltar_pendientes(doc):
+    """Todo texto entre corchetes [ ... ] (lo que debe completar o revisar el geologo QAQC)
+    queda resaltado en amarillo, tambien dentro de las tablas."""
+    import re
+
+    from docx.text.run import Run
+    patron = re.compile(r"(\[[^\]]*\])")
+    for p in list(doc.element.body.iter(qn("w:p"))):
+        for r in list(p.findall(qn("w:r"))):
+            ts = r.findall(qn("w:t"))
+            if len(ts) != 1 or not ts[0].text or "[" not in ts[0].text:
+                continue
+            partes = [x for x in patron.split(ts[0].text) if x]
+            if len(partes) == 1 and not patron.fullmatch(partes[0]):
+                continue
+            ref = r
+            for parte in partes:
+                nuevo = copy.deepcopy(r)
+                for t_ in nuevo.findall(qn("w:t")):
+                    t_.text = parte
+                    t_.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+                ref.addnext(nuevo)
+                ref = nuevo
+                if patron.fullmatch(parte):
+                    Run(nuevo, None).font.highlight_color = WD_COLOR_INDEX.YELLOW
+            p.remove(r)
+
+
 def _t_std(nombre):
     return {v: k for k, v in dp.NOMBRE_STD.items()}[nombre]
 

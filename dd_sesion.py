@@ -21,6 +21,8 @@ import dd_leyes as dl
 import dd_params as dp
 import dd_plots
 import dd_roundrobin as rrm
+import nuevos_graficos as ng
+import estilo_graficos as eg
 import web_util as wu
 
 ENTRADAS = {   # tipo -> (titulo, ayuda, extensiones, varios, paso, obligatorio)
@@ -46,7 +48,11 @@ ENCABEZADOS = {"T3_Precision": ["Control", "Elemento", "N", "Fallas", "TE (%)", 
                "T4_Exactitud": ["Elemento", "Estándar", "BV", "Media", "N", "MFC", "Sesgo (%)", "CV (%)", "Clase"],
                "T5_Contaminacion": ["Control", "Elemento", "N", "Fallos", "TE (%)", "Clase"]}
 CATEGORIAS = ["Duplicados", "Blancos", "Estándares", "LPD"]
-TIPOS_CATEGORIA = {"Duplicados": dp.TIPOS_DUP, "Blancos": dp.TIPOS_BLANCO, "Estándares": dp.TIPOS_STD, "LPD": []}
+TIPOS_CATEGORIA = {"Duplicados": dp.TIPOS_DUP, "Blancos": dp.TIPOS_BLANCO, "Estándares": dp.TIPOS_STD, "LPD": [],
+                   # graficos adicionales: solo se ven en la aplicacion, no van al informe
+                   "★ Resumen del periodo": [], "★ Sesgo de estándares": [], "★ Matriz de precisión": [],
+                   "★ Matriz de contaminación": [], "★ Error por batch": dp.TIPOS_DUP,
+                   "★ CUSUM del estándar": dp.TIPOS_STD, "★ Levey-Jennings (z)": dp.TIPOS_STD}
 NOTA_RESULTADOS = ("Original = datos crudos tal como vienen del batch y del laboratorio. Con cambios = aplicando la "
                    "bitácora. Precisión: 0-5 % Excelente, 5-10 % Aceptable, 10-20 % Marginal, > 20 % Pobre. "
                    "Exactitud: sesgo 0-5 % Aceptable, 5-10 % Cuestionable, > 10 % Inaceptable (media, sesgo y CV sin "
@@ -332,6 +338,8 @@ class Diamantina:
             return {"vacio": True}
         tipos = TIPOS_CATEGORIA[categoria]
         tipo = tipos[int(tipo_idx)] if tipos else None
+        if categoria.startswith("★"):
+            return self._nuevo(categoria, tipo, elemento, bool(con_cambios))
         for g in self._catalogo(bool(con_cambios)):
             if g.categoria == categoria and g.tipo == tipo and g.elemento == elemento:
                 nota = ("Apoyo para el LPD: error relativo por par de pulpa contra su promedio, con el LD y el "
@@ -339,6 +347,59 @@ class Diamantina:
                     if categoria == "LPD" else ""
                 return dict(self._web(g), nombre=g.nombre, nota=nota, vacio=False)
         return {"vacio": True}
+
+    def _nuevo(self, categoria, tipo, elemento, con):
+        """Graficos adicionales (solo para ver en la aplicacion)."""
+        res, p = self.e.res, self.e.p
+        t = res.tablas(con)
+        t3, t4, t5 = t["T3_Precision"].copy(), t["T4_Exactitud"].copy(), t["T5_Contaminacion"].copy()
+        t3.columns = ng.ENC3 + list(t3.columns[6:])
+        t4.columns = ng.ENC4 + list(t4.columns[9:])
+        t5.columns = ng.ENC3 + list(t5.columns[6:])
+        pie = f"Perforación diamantina · {len(t['T1_Batches'])} batches · " + ("con cambios" if con else "datos originales")
+        m = res.datos(con)
+        sin_par = lambda s: s.split(" (")[0]            # noqa: E731
+        if categoria == "★ Resumen del periodo":
+            def peor(d, col, clase):
+                return d.reindex(d[col].abs().sort_values(ascending=False).index).iloc[0] if len(d) else None
+            a, b, c = peor(t3, "TE", "clase"), peor(t4, "sesgo", "clase"), peor(t5, "TE", "clase")
+            t2 = t["T2_RatioInsercion"]
+            tarj = []
+            if a is not None:
+                tarj.append(("PRECISIÓN", a["clase"], f"Peor caso: {a.elem} {sin_par(a.control)} · TE {a.TE:.1f} %", eg.color_clase(a["clase"])))
+            if b is not None:
+                tarj.append(("EXACTITUD", b["clase"], f"Peor caso: {b.elem} {b['std']} · sesgo {b.sesgo:+.1f} %", eg.color_clase(b["clase"])))
+            if c is not None:
+                tarj.append(("CONTAMINACIÓN", c["clase"], f"Peor caso: {c.elem} {sin_par(c.control)} · TE {c.TE:.1f} %", eg.color_clase(c["clase"])))
+            tarj.append(("RATIO DE INSERCIÓN", f"{t2.iloc[-1, 2]:.1f} %", f"{int(t2.iloc[-1, 1])} controles en {len(res.m_original):,} muestras", eg.AZUL))
+            dibujar = lambda fig: ng.panel(fig, tarj, "Resumen del periodo", "Estado de cada evaluación de un vistazo", pie)   # noqa: E731
+            tam = (10, 3.4)
+        elif categoria == "★ Sesgo de estándares":
+            dibujar = lambda fig: ng.sesgo_barras(fig, t4, pie=pie)       # noqa: E731
+            tam = (10, 5.4)
+        elif categoria == "★ Matriz de precisión":
+            d3 = t3.assign(control=t3.control.map(sin_par))
+            filas = list(dict.fromkeys(d3.control))
+            dibujar = lambda fig: ng.matriz(fig, d3, filas, dp.ELEM, "TE", "Precisión: tasa de error por elemento",      # noqa: E731
+                                             "Verde ≤ 10 % · ámbar 10–20 % · rojo > 20 %", pie)
+            tam = (8.2, 1.9 + 0.55 * len(filas))
+        elif categoria == "★ Matriz de contaminación":
+            d5 = t5.assign(control=t5.control.map(sin_par))
+            filas = list(dict.fromkeys(d5.control))
+            dibujar = lambda fig: ng.matriz(fig, d5, filas, dp.ELEM, "TE", "Contaminación: tasa de error por elemento",    # noqa: E731
+                                             "Verde ≤ 5 %", pie)
+            tam = (8.2, 1.9 + 0.55 * len(filas))
+        elif categoria == "★ Error por batch":
+            d = dc.pares_duplicados(m, tipo, elemento, p)
+            dibujar = lambda fig: ng.error_por_batch(fig, d, f"{dp.CORTO[tipo]} — {elemento}: tasa de error por batch", pie=pie)   # noqa: E731
+            tam = (10, 5)
+        else:
+            d = dc.detalle_estandar(m, tipo, elemento, p)
+            f = ng.cusum if categoria.startswith("★ CUSUM") else ng.levey_jennings
+            nombre = "deriva (CUSUM)" if f is ng.cusum else "escala z"
+            dibujar = lambda fig: f(fig, d, f"{dp.CORTO[tipo]} ({dp.NOMBRE_STD[tipo]}) — {elemento}: {nombre}", pie=pie)   # noqa: E731
+            tam = (10, 5)
+        return dict(wu.figura_web(dibujar, tam), nombre=categoria, nota="Gráfico adicional: solo se ve en la aplicación; no se incluye en el informe.", vacio=False)
 
     # ----------------------------------------------------------------------- LPD
     def lpd_datos(self, elemento="Cu", tipo=dp.T_DP, filtro="ninguno", desde="", hasta=""):
@@ -556,7 +617,8 @@ class Diamantina:
         etiqueta = "_" + dd_informe.etiqueta_batches(sel) if sel else ""
         nombre = f"Informe_QAQC_Diamantina_{datos.get('mes', '')}{datos.get('anio', '')}{etiqueta}.docx".replace(" ", "_")
         ruta = os.path.join(self.proyecto.resultados, nombre)
-        dd_informe.generar(ruta, est, datos, bool(datos.get("graficos", True)), bool(datos.get("anexo", True)))
+        with eg.con_clasico(datos.get("grafico_clasico")):
+            dd_informe.generar(ruta, est, datos, bool(datos.get("graficos", True)), bool(datos.get("anexo", True)))
         self.proyecto.registrar("Informe Word", ruta)
         return {"ruta": ruta}
 

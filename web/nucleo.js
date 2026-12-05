@@ -186,7 +186,80 @@ function acercaDe() {
       h("p", { style: { marginTop: "18px", fontSize: "16px" } }, "Desarrollado por ", h("b", null, "Felix Recines Trinidad"))),
     botones: [{ texto: "Cerrar", valor: null, primario: true }] });
 }
-const botonAcerca = () => h("button", { onclick: acercaDe, title: "Acerca de" }, "Acerca de");
+const botonAcerca = () => h("div", { class: "botones-cab" },
+  h("button", { onclick: abrirEstilo, title: "Tamaño de puntos y textos, sombreado y códigos de los gráficos" }, "Estilo de gráficos"),
+  h("button", { onclick: acercaDe, title: "Acerca de" }, "Acerca de"));
+
+/* ------------------------------------------------------------ estilo de gráficos */
+const AJUSTES_ESTILO = [
+  { k: "escala_puntos", t: "Tamaño de los puntos", paso: 0.1, u: "×" },
+  { k: "escala_texto", t: "Tamaño de los textos", paso: 0.05, u: "×" },
+  { k: "escala_lineas", t: "Grosor de las líneas", paso: 0.1, u: "×" },
+  { k: "intensidad_sombreado", t: "Intensidad del sombreado", paso: 5, u: "%", pasoEntero: true }];
+async function abrirEstilo() {
+  const info = await hacer("", () => api("estilo_leer"));
+  if (!info) return;
+  const cfg = { ...info.actual };
+  const vista = h("div", { class: "vista-estilo" }, h("p", { class: "nota" }, "Generando vista previa…"));
+  let cuenta = 0, temporizador = null;
+  const pintar = () => {
+    clearTimeout(temporizador);
+    temporizador = setTimeout(async () => {
+      const mi = ++cuenta;
+      try {
+        const gs = await api("estilo_demo", cfg);
+        if (mi !== cuenta) return;
+        anadir(vaciar(vista), gs.map((g) => h("img", { src: g.png, alt: "vista previa" })));
+      } catch (e) { anadir(vaciar(vista), h("p", { class: "err" }, e.message)); }
+    }, 180);
+  };
+  const controles = [];
+  const enlazar = () => {
+    for (const a of AJUSTES_ESTILO) {
+      const [lo, hi] = info.limites[a.k];
+      const lectura = h("span", { class: "valor-est" }, "");
+      const mostrar = () => { lectura.textContent = a.pasoEntero ? `${cfg[a.k]} ${a.u}` : `${Number(cfg[a.k]).toFixed(2)} ${a.u}`; };
+      const rango = h("input", { type: "range", min: lo, max: hi, step: a.paso, value: cfg[a.k],
+        oninput: () => { cfg[a.k] = Number(rango.value); mostrar(); pintar(); } });
+      controles.push({ k: a.k, rango, mostrar });
+      mostrar();
+      a.fila = h("div", { class: "ajuste-est" }, h("label", null, a.t), rango, lectura);
+    }
+  };
+  enlazar();
+  const casilla = (k, texto) => {
+    const c = h("input", { type: "checkbox", checked: !!cfg[k], onchange: () => { cfg[k] = c.checked; pintar(); } });
+    controles.push({ k, caja: c });
+    return h("label", { class: "casilla-est" }, c, " " + texto);
+  };
+  const cuerpo = h("div", { class: "estilo-cuerpo" },
+    h("div", { class: "ajustes-est" },
+      AJUSTES_ESTILO.map((a) => a.fila),
+      casilla("sombreado", "Mostrar el sombreado de las bandas (±2SD / ±3SD, zona aceptable)"),
+      casilla("mostrar_codigos", "Mostrar el código de las muestras erróneas o fuera de límite"),
+      h("p", { class: "nota" }, "Se aplica a los gráficos en pantalla, a los PNG guardados y a los informes Word. ",
+        "Los valores se guardan en este equipo.")),
+    vista);
+  const restablecer = () => {
+    Object.assign(cfg, info.defecto);
+    for (const c of controles) {
+      if (c.rango) { c.rango.value = cfg[c.k]; c.mostrar(); } else c.caja.checked = !!cfg[c.k];
+    }
+    pintar();
+  };
+  const m = abrirModal({ titulo: "Estilo de gráficos", clase: "ancho", cuerpo,
+    botones: [{ texto: "Restablecer predeterminado", accion: () => restablecer() },
+      { texto: "Cancelar", valor: null },
+      { texto: "Guardar", primario: true, accion: async (cerrar) => {
+        const ok = await hacer("Guardando…", () => api("estilo_guardar", cfg));
+        if (!ok) return;
+        cerrar(true);
+        aviso("Estilo guardado. Se usará en los gráficos y en los informes.", "ok");
+        if (typeof refrescar === "function" && Modulo.lateral) refrescar();
+      } }] });
+  pintar();
+  return m.promesa;
+}
 
 /* ------------------------------------------------------------ iconos y cinta de accesos directos */
 const ICONOS = {

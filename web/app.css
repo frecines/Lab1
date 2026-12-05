@@ -142,3 +142,12 @@ td select{min-width:150px}
 .bcinta svg{color:var(--acento)}
 .bcinta:hover{background:var(--alt);border-color:var(--borde)}
 .bcinta:active{background:var(--cab)}
+
+.botones-cab{display:flex;gap:8px}
+.estilo-cuerpo{display:grid;grid-template-columns:300px minmax(0,1fr);gap:18px;align-items:start}
+.ajuste-est{display:grid;grid-template-columns:1fr;gap:3px;margin-bottom:12px}
+.ajuste-est input[type=range]{width:100%}.valor-est{font-size:12px;color:var(--suave,#6b7280)}
+.casilla-est{display:flex;gap:8px;align-items:flex-start;margin:10px 0;font-size:13px;line-height:1.35}
+.vista-estilo{display:flex;flex-direction:column;gap:10px;min-width:0}.vista-estilo img{max-width:100%;height:auto;border:1px solid var(--borde);border-radius:8px;background:#fff}
+@media (max-width:900px){.estilo-cuerpo{grid-template-columns:1fr}}
+.vista-estilo img{max-height:330px;object-fit:contain;align-self:center}

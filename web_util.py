@@ -14,6 +14,8 @@ import sys
 import numpy as np
 import pandas as pd
 
+import estilo_graficos as eg
+
 # valor de la celda -> clase CSS (semaforo de clasificaciones)
 CLASES = {"excelente": "ok", "aceptable": "ok", "consistente": "ok", "certificado": "ok",
           "cuestionable": "warn", "marginal": "warn", "provisional": "warn",
@@ -123,7 +125,7 @@ def figura_web(dibujar, tamano, dpi=100, tips=True):
     fig = Figure(figsize=tamano, dpi=dpi, facecolor="white")
     FigureCanvasAgg(fig)
     fig._tips = [] if tips else None
-    dibujar(fig)
+    eg.dibujar(dibujar, fig)
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=dpi)
     ancho, alto = fig.canvas.get_width_height()
@@ -140,7 +142,7 @@ def guardar_png(dibujar, tamano, ruta, dpi=300):
     fig = Figure(figsize=tamano, facecolor="white")
     FigureCanvasAgg(fig)
     fig.estatica = True
-    dibujar(fig)
+    eg.dibujar(dibujar, fig)
     os.makedirs(os.path.dirname(ruta), exist_ok=True)
     fig.savefig(ruta, dpi=dpi, bbox_inches="tight")
     fig.clf()
