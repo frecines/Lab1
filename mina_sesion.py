@@ -14,6 +14,9 @@ from datetime import datetime
 import pandas as pd
 
 import estilo_graficos as eg
+import mina_configuracion
+import mina_consultas
+import mina_parametros as mp
 import nuevos_graficos as ng
 from qaqc_estandares import es_referencial as es_referencial_std
 import qaqc_calc as calc
@@ -52,20 +55,24 @@ class Mina:
     PUBLICOS = ("estado", "cargar_archivo", "quitar_archivo", "procesar", "tablas", "graficos",
                 "guardar_graficos", "exportar_reporte", "procesar_externo", "externo",
                 "exportar_externo", "ratio", "informe_datos", "informe", "std_leer", "std_clave",
-                "std_importar", "std_guardar", "std_exportar", "std_historial", "abrir_resultados", "info_base")
+                "std_importar", "std_guardar", "std_exportar", "std_historial", "abrir_resultados", "info_base",
+                "parametros", "parametros_guardar", "parametros_defecto", "elementos", "config_exportar", "config_vista", "config_aplicar",
+                "consultas", "consulta", "consulta_exportar")
 
     def __init__(self, proyecto, ajustes):
         self.proyecto, self.ajustes = proyecto, ajustes
         self.db = qaqc_db.BaseDatos(proyecto.ruta_db)
         self.db.poner_meta(nombre=proyecto.nombre, modo=proyecto.modo, creado=proyecto.meta.get("creado", ""))
         self._restaurar_estandares()
+        self.avisos = []
+        self._restaurar_parametros()
+        self.mp = self._parametros_del_proyecto()
         self.param = self._estandares_del_proyecto()
         self.bd_ini = self.bd_sec = self.bd_cert = self.bd_rma = None
         self.res = self.reporte_rma = None
         self.archivos = {"BD_Leyes": "", "Reporte_QAQC": "", "Control_Externo": ""}
         self.rango = ["", ""]
         self.filtros = {"mallas": [], "reportes": []}
-        self.avisos = []
         self.cargar_del_proyecto()
 
     # ------------------------------------------------------------- proyecto
@@ -93,6 +100,106 @@ class Mina:
                 with open(destino, "w", encoding="utf-8", newline="") as f:
                     f.write(texto)
                 self.proyecto.registrar("Configuracion restaurada", "estandares desde la base de datos")
+
+    # ---------------------------------------------------- parametros del proyecto
+    def _restaurar_parametros(self):
+        destino = self.proyecto.ruta_parametros(mp.ARCHIVO)
+        texto = self.db.leer_config("mina_parametros")
+        if not os.path.exists(destino) and texto is not None:
+            with open(destino, "w", encoding="utf-8", newline="") as f:
+                f.write(texto)
+            self.proyecto.registrar("Configuracion restaurada", "parametros de mina desde la base de datos")
+
+    def _parametros_del_proyecto(self):
+        try:
+            p = mp.leer(self.proyecto)
+        except mp.ErrorParametros as e:
+            p = mp.normalizar({})
+            self.avisos.append(f"Parámetros de mina inválidos ({e}); se usan los de fábrica. Corríjalos en Parámetros.")
+        mp.activar(p)
+        return p
+
+    def _guardar_parametros(self, p):
+        self.mp = mp.guardar(self.proyecto, p)
+        mp.activar(self.mp)
+        ruta = self.proyecto.ruta_parametros(mp.ARCHIVO)
+        with open(ruta, encoding="utf-8") as f:
+            self.db.guardar_config("mina_parametros", f.read())
+        self.res = None                                   # los elementos o limites cambiaron: hay que reprocesar
+        self.bd_rma = self.reporte_rma = None
+
+    def parametros(self):
+        return wu.limpiar({"p": self.mp, "fabrica": mp.elementos(self.mp)[:len(mp.ELEMENTOS_FABRICA)],
+                           "elementos": mp.elementos(self.mp), "etiquetas": {e: cfg.ETIQUETA[e] for e in cfg.ELEMENTOS},
+                           "blancos": {k: v["nombre"] for k, v in cfg.BLANCOS.items()},
+                           "duplicados": {k: v["nombre"] for k, v in cfg.DUPLICADOS.items()}})
+
+    def parametros_defecto(self):
+        d = mp.normalizar({})
+        return wu.limpiar({"p": d, "fabrica": mp.ELEMENTOS_FABRICA, "elementos": mp.elementos(d),
+                           "etiquetas": dict(mp._F["ETIQUETA"]), "blancos": {k: v["nombre"] for k, v in cfg.BLANCOS.items()},
+                           "duplicados": {k: v["nombre"] for k, v in cfg.DUPLICADOS.items()}})
+
+    def parametros_guardar(self, formulario):
+        nuevo = mp.validar(mp.normalizar(formulario))
+        cambios = mp.diferencias(self.mp, nuevo)
+        if cambios:
+            self._guardar_parametros(nuevo)
+            self._registrar("Parámetros guardados: " + "; ".join(f"{k}: {a} -> {b}" for k, a, b in cambios[:10]))
+        return {"cambios": len(cambios), "estado": self.estado()}
+
+    def elementos(self):
+        return [{"clave": e, "etiqueta": cfg.ETIQUETA[e], "analito": cfg.ANALITO[e], "base": e in mp.ELEMENTOS_FABRICA} for e in cfg.ELEMENTOS]
+
+    # ---------------------------------------------------- libro de configuracion
+    def config_exportar(self, ruta):
+        mina_configuracion.exportar(ruta, self.mp, self.param.estandares)
+        return {"ruta": ruta}
+
+    def config_vista(self, ruta):
+        c = mina_configuracion.leer(ruta, self.mp, self.param.estandares)
+        cambios = [[k, str(a), str(b)] for k, a, b in mp.diferencias(self.mp, c["p"])]
+        std_cambia = False
+        if c["estandares"] is not None:
+            dif = estandares.diferencias(self.param.estandares, c["estandares"])
+            std_cambia = bool(dif)
+            cambios += [["estándar " + str(x[0]), str(x[1]), str(x[2])] for x in dif]
+        return wu.limpiar({"hojas": c["hojas"], "cambios": cambios, "requiere_clave": std_cambia})
+
+    def config_aplicar(self, ruta, clave=""):
+        c = mina_configuracion.leer(ruta, self.mp, self.param.estandares)
+        std_cambia = c["estandares"] is not None and bool(estandares.diferencias(self.param.estandares, c["estandares"]))
+        if std_cambia and not self.param.clave_correcta(str(clave)):
+            raise ValueError("Contraseña de estándares incorrecta: el libro cambia estándares.")
+        n = len(mp.diferencias(self.mp, c["p"]))
+        if n:
+            self._guardar_parametros(c["p"])
+        if std_cambia:
+            self.param.guardar(c["estandares"], None)
+            self._espejar_estandares()
+            self.res = None
+        self._registrar(f"Configuración importada ({', '.join(c['hojas'])}): {n} cambios de parámetros" + (", estándares actualizados" if std_cambia else ""))
+        return {"hojas": c["hojas"], "cambios": n, "estandares": std_cambia, "estado": self.estado()}
+
+    # ---------------------------------------------------- consultas hechas
+    def consultas(self):
+        return [{"clave": k, "titulo": v[0], "descripcion": v[1], "elemento": v[2]} for k, v in mina_consultas.CONSULTAS.items()]
+
+    def _consulta_df(self, clave, elemento):
+        if self.res is None:
+            raise ValueError("Primero procese los datos en Importación.")
+        return mina_consultas.ejecutar(clave, self.res, self.res.bd_total, elemento)
+
+    def consulta(self, clave, elemento="Todos"):
+        df = self._consulta_df(clave, elemento)
+        return wu.limpiar({"titulo": mina_consultas.CONSULTAS[clave][0], "filas": len(df),
+                           "tabla": wu.a_tabla(df, 3, semaforo=False, max_filas=500)})
+
+    def consulta_exportar(self, clave, ruta, elemento="Todos"):
+        df = self._consulta_df(clave, elemento)
+        df.to_excel(ruta, index=False, sheet_name=mina_consultas.CONSULTAS[clave][0][:31])
+        self._registrar(f"Consulta exportada: {mina_consultas.CONSULTAS[clave][0]} ({len(df)} filas)")
+        return {"ruta": ruta, "filas": len(df)}
 
     def _espejar_estandares(self, param=None):
         param = param or self.param

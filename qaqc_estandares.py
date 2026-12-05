@@ -256,7 +256,7 @@ def _texto(v):
     return "" if v is None or (isinstance(v, float) and np.isnan(v)) else str(v).strip()
 
 
-def leer_excel(ruta, actuales=None):
+def leer_excel(ruta, actuales=None, hoja=0):
     """Lee el Excel de estandares (formato Estandares_2026.xlsx).
 
     Columnas reconocidas por su encabezado: 'Estandar', 'Elemento',
@@ -264,7 +264,7 @@ def leer_excel(ruta, actuales=None):
     Opcionales: 'Codigo' y 'Descripcion'. Si no estan, se conservan los del
     estandar existente o se usa el nombre del control.
     """
-    crudo = pd.read_excel(ruta, header=None, engine="calamine" if _hay_calamine() else None)
+    crudo = pd.read_excel(ruta, header=None, sheet_name=hoja, engine="calamine" if _hay_calamine() else None)
     fila_titulo = next((i for i in range(min(len(crudo), 15))
                         if any("estandar" in _sin_tilde(_texto(v)) for v in crudo.iloc[i])), None)
     if fila_titulo is None:
@@ -323,8 +323,8 @@ def leer_excel(ruta, actuales=None):
     return nuevos
 
 
-def exportar_excel(estandares, ruta):
-    """Exporta en el mismo formato que se puede volver a importar."""
+def escribir_hoja(libro, estandares, nombre="Estandares"):
+    """Escribe la hoja de estandares en un libro de xlsxwriter (mismo formato que se importa)."""
     filas = []
     for e in cfg.ELEMENTOS_STD:
         for control, conf in estandares.items():
@@ -332,21 +332,26 @@ def exportar_excel(estandares, ruta):
                           conf["BV"].get(e), conf.get("CV", {}).get(e),
                           conf["MH"].get(e), conf["DE"].get(e),
                           conf["codigo"], conf["titulo"]])
+    hoja = libro.add_worksheet(nombre)
+    negrita = libro.add_format({"bold": True, "align": "center", "border": 1})
+    for j, t in enumerate(["Estándar", "Elemento", "Valor Esperado BV", "",
+                           "Valor Histórico (AAS)", "", "Código", "Descripción"]):
+        hoja.write(0, j, t, negrita)
+    for j, t in enumerate(["", "", "Media", "CV (%)", "Media", "Std. Dev.", "", ""]):
+        hoja.write(1, j, t, negrita)
+    for i, fila in enumerate(filas, start=2):
+        for j, v in enumerate(fila):
+            if v is not None:
+                hoja.write(i, j, v)
+    hoja.set_column(0, 1, 12)
+    hoja.set_column(2, 5, 16)
+    hoja.set_column(6, 7, 28)
+
+
+def exportar_excel(estandares, ruta):
+    """Exporta en el mismo formato que se puede volver a importar."""
     with pd.ExcelWriter(ruta, engine="xlsxwriter") as w:
-        hoja = w.book.add_worksheet("Estandares")
-        negrita = w.book.add_format({"bold": True, "align": "center", "border": 1})
-        for j, t in enumerate(["Estándar", "Elemento", "Valor Esperado BV", "",
-                               "Valor Histórico (AAS)", "", "Código", "Descripción"]):
-            hoja.write(0, j, t, negrita)
-        for j, t in enumerate(["", "", "Media", "CV (%)", "Media", "Std. Dev.", "", ""]):
-            hoja.write(1, j, t, negrita)
-        for i, fila in enumerate(filas, start=2):
-            for j, v in enumerate(fila):
-                if v is not None:
-                    hoja.write(i, j, v)
-        hoja.set_column(0, 1, 12)
-        hoja.set_column(2, 5, 16)
-        hoja.set_column(6, 7, 28)
+        escribir_hoja(w.book, estandares)
 
 
 def _sin_tilde(texto):

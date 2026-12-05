@@ -6,6 +6,7 @@ async function mostrarInicio() {
   if (!_inicio) _inicio = await api("inicio");
   const raiz = vaciar($("#raiz"));
   raiz.append(h("div", { class: "inicio" }, h("div", { class: "arriba" }, botonAcerca()), h("div", { class: "centro" },
+      h("img", { src: "icono.png", alt: "", width: 92, height: 92, style: { display: "block", margin: "0 auto 4px" } }),
       h("h1", null, "Módulo QAQC"),
       h("p", { class: "sub" }, "Elija el tipo de muestras que va a controlar"),
       h("div", { class: "fila", style: { justifyContent: "center", marginTop: "-8px" } }, h("button", { onclick: abrirDesdeBase, title: "Abrir un proyecto con solo su archivo qaqc.db" }, "Abrir un proyecto desde su base de datos (.db)…")),

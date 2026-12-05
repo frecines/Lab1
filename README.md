@@ -370,3 +370,10 @@ de la versión original; poner `None` para desactivarlo.
 Además de Cu, Ag, Mo, As y Zn se pueden agregar otros elementos (Au, Fe, S…) desde **Parámetros → Elementos → Agregar elemento** o con filas `ELEMENTO` en el libro de configuración. Cada uno lleva su unidad (% o g/t), su divisor para Round Robin y, opcionalmente, su propio método de análisis. Hay que completar su LD, máximo, LPD y mejor valor (BV). Los datos del laboratorio deben traer la columna `Símbolo|método` (por ejemplo `Au|FA350`).
 
 Tablas, gráficos, consultas, Excel y Round Robin usan todos los elementos. El informe Word conserva el cuerpo del modelo (elementos base) y agrega un **Anexo 2** con las tablas y gráficos de los adicionales. Los elementos base no se pueden quitar.
+
+## Operación mina: parámetros, elementos, libro de configuración y consultas
+
+- **Parámetros → Límites** (`mina_parametros.py`): límites de detección por elemento (blanco fino, blanco grueso, laboratorio, duplicados), factores, pendientes y umbrales, guardados dentro del proyecto. Se pueden agregar elementos adicionales (columna de la BD de leyes, etiqueta y texto del informe); se evalúan en blancos, duplicados, Q-Q, RD, tablas, informe y consultas. Los estándares y el control externo siguen con los elementos de fábrica.
+- **Libro de configuración** (`mina_configuracion.py`): un Excel con las hojas Parametros y Estandares. Importarlo muestra los cambios y valida; cambiar estándares exige la contraseña de estándares.
+- **Consultas** (`mina_consultas.py`): siete listas hechas (blancos fallidos, duplicados con error, estándares fuera de límite, conteo de controles, error por mes, leyes altas…) con exportación a Excel.
+- El ícono de la aplicación es hexagonal (`Grid.ico`, `web/icono.png`).

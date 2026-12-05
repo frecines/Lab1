@@ -44,7 +44,7 @@ a = Analysis(
                    "app_api", "web_util", "qaqc_licencia", "qaqc_db", "sqlite3", "mina_sesion", "dd_sesion", "qaqc_proyecto",
                    "dd_estado", "dd_calc", "dd_leyes", "dd_params", "dd_densidad", "dd_roundrobin",
                    "dd_plots", "dd_export", "dd_informe", "dd_leyendas",
-                   "estilo_graficos", "nuevos_graficos", "dd_configuracion", "dd_consultas", "dd_plots_clasico", "qaqc_plots_clasico"],
+                   "estilo_graficos", "nuevos_graficos", "dd_configuracion", "dd_consultas", "mina_parametros", "mina_configuracion", "mina_consultas", "dd_plots_clasico", "qaqc_plots_clasico"],
     excludes=EXCLUIR,
     noarchive=False,
 )

@@ -180,7 +180,7 @@ function visorGraficos(titulo, graficos, { avisos = [], pie = [] } = {}) {
 function acercaDe() {
   abrirModal({ titulo: "Acerca de", clase: "medio",
     cuerpo: h("div", { style: { textAlign: "center", lineHeight: "1.7" } },
-      h("div", { style: { color: "var(--acento)" } }, icono("escudo", 44)),
+      h("img", { src: "icono.png", alt: "Módulo QAQC", width: 104, height: 104, style: { display: "block", margin: "0 auto" } }),
       h("h1", { style: { margin: "6px 0 2px" } }, "Módulo QAQC"),
       h("p", { class: "sub", style: { margin: 0 } }, "Control de calidad de muestras: operación mina y perforación diamantina"),
       h("p", { style: { marginTop: "18px", fontSize: "16px" } }, "Desarrollado por ", h("b", null, "Felix Recines Trinidad"))),

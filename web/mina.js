@@ -19,7 +19,8 @@ function montarMina(info) {
       { nombre: "Ayuda", botones: [{ icono: "guia", texto: "Guía", ayuda: "Recorrido inicial: qué importar y en qué botón", accion: guiaMina }] },
       { nombre: "Datos", botones: [{ icono: "subir", texto: "Importar", ayuda: "Cargar BD de leyes y reporte QAQC", accion: () => irAPagina("Importación") },
         { icono: "jugar", texto: "Procesar", ayuda: "Procesar con el rango actual", accion: minaProcesarRapido }] },
-      { nombre: "Estándares", botones: [{ icono: "escudo", texto: "Parámetros", ayuda: "Parámetros de estándares", accion: minaParametrosEstandares }] },
+      { nombre: "Parámetros", botones: [{ icono: "tabla", texto: "Límites", ayuda: "Límites de detección, factores y elementos", accion: () => irAPagina("Parámetros") },
+        { icono: "escudo", texto: "Estándares", ayuda: "Parámetros de estándares", accion: minaParametrosEstandares }] },
       { nombre: "Resultados", botones: [{ icono: "grafico", texto: "Duplicados", accion: () => irAPagina("Duplicados") },
         { icono: "percent", texto: "Ratio", ayuda: "Ratio de inserción", accion: () => irAPagina("Ratio de inserción") },
         { icono: "excel", texto: "Excel", ayuda: "Exportar reporte Excel", accion: minaExcelRapido },
@@ -28,7 +29,7 @@ function montarMina(info) {
       { nombre: "Importación", render: minaImportacion }, { nombre: "Blancos", render: minaBlancos },
       { nombre: "Duplicados", render: minaDuplicados }, { nombre: "Estándares", render: minaEstandares },
       { nombre: "Control externo", render: minaExterno }, { nombre: "Ratio de inserción", render: minaRatio },
-      { nombre: "Informe y exportar", render: minaInforme }],
+      { nombre: "Consultas", render: minaConsultas }, { nombre: "Parámetros", render: (c) => minaParametros(c) }, { nombre: "Informe y exportar", render: minaInforme }],
   });
 }
 async function minaProcesarRapido() {
@@ -274,4 +275,108 @@ async function minaGenerarInforme() {
   if (!res) return;
   res.avisos.forEach((a) => aviso(a, "", 9000));
   if (await confirmar("Informe generado", `Se generó el informe:\n${res.ruta}\n\n¿Abrirlo ahora?`, "Abrir")) abrirRuta(res.ruta);
+}
+
+/* ------------------------------------------------------------ parametros del proyecto (limites, factores, elementos) */
+async function minaParametros(cont, datos) {
+  datos = datos || await llamar("parametros");
+  vaciar(cont);
+  const { p } = datos, E = datos.elementos, ET = datos.etiquetas;
+  const inp = (v) => h("input", { value: String(v ?? "") });
+  const f = { LD_BF: {}, LD_BG: {}, LD_LAB: {}, LD_DUP: {}, FACTOR_BLANCO: {}, FACTOR_DUP: {}, PENDIENTE: {} };
+  const rejilla = (cols, filas, celda) => h("div", { class: "grid-p", style: { gridTemplateColumns: `auto repeat(${cols.length}, minmax(70px, 1fr))` } },
+    h("span"), cols.map((c) => h("span", { class: "cab" }, c)), filas.map(([clave, texto]) => [h("span", { class: "eti" }, texto), cols.map((c, j) => celda(clave, j))]).flat());
+  const CLAVES = ["LD_BF", "LD_BG", "LD_LAB", "LD_DUP"];
+  const g_ld = rejilla(["Blanco fino", "Blanco grueso", "Laboratorio", "Duplicados"], E.map((e) => [e, ET[e] || e]), (e, j) => (f[CLAVES[j]][e] = inp(p[CLAVES[j]][e])));
+  const g_bl = h("div", { class: "form" }, Object.entries(datos.blancos).map(([k, n]) => campo(`Factor ${n} (× LD)`, (f.FACTOR_BLANCO[k] = inp(p.FACTOR_BLANCO[k])))),
+    campo("% de fallos del blanco (inaceptable)", (f.UMBRAL_FALLOS_BLANCO = inp(p.UMBRAL_FALLOS_BLANCO))));
+  const g_du = rejilla(["Factor (× LD)", "Pendiente m"], Object.entries(datos.duplicados), (k, j) => (j === 0 ? (f.FACTOR_DUP[k] = inp(p.FACTOR_DUP[k])) : (f.PENDIENTE[k] = inp(p.PENDIENTE[k]))));
+  const g_otros = h("div", { class: "form" }, campo("% de fallos del duplicado", (f.UMBRAL_FALLOS_DUPLICADO = inp(p.UMBRAL_FALLOS_DUPLICADO))),
+    campo("Ventana de la media móvil del RD-Plot", (f.VENTANA_RD = inp(p.VENTANA_RD))));
+  f.EXTRAS = (p.ELEMENTOS || []).map((x) => ({ clave: x.clave, columna: inp(x.columna), etiqueta: inp(x.etiqueta), analito: inp(x.analito) }));
+  const err = h("p", { class: "err" });
+  const leer = () => {
+    const v = (x) => x.value, o = { FACTOR_BLANCO: {}, FACTOR_DUP: {}, PENDIENTE: {} };
+    for (const k of CLAVES) { o[k] = {}; for (const e of E) o[k][e] = v(f[k][e]); }
+    for (const k of Object.keys(datos.blancos)) o.FACTOR_BLANCO[k] = v(f.FACTOR_BLANCO[k]);
+    for (const k of Object.keys(datos.duplicados)) { o.FACTOR_DUP[k] = v(f.FACTOR_DUP[k]); o.PENDIENTE[k] = v(f.PENDIENTE[k]); }
+    for (const k of ["UMBRAL_FALLOS_BLANCO", "UMBRAL_FALLOS_DUPLICADO", "VENTANA_RD"]) o[k] = v(f[k]);
+    o.ELEMENTOS = f.EXTRAS.map((x) => ({ clave: x.clave, columna: v(x.columna), etiqueta: v(x.etiqueta), analito: v(x.analito) }));
+    return o;
+  };
+  const conservar = () => Object.assign({}, p, leer());
+  const repintar = (o) => minaParametros(cont, { ...datos, p: o, elementos: [...datos.fabrica, ...o.ELEMENTOS.map((x) => x.clave)],
+    etiquetas: { ...ET, ...Object.fromEntries(o.ELEMENTOS.map((x) => [x.clave, x.etiqueta || x.clave])) } });
+  const g_elem = h("div", null,
+    h("p", { class: "nota" }, "Elementos de fábrica (no se pueden quitar): " + datos.fabrica.map((e) => ET[e] || e).join(", ") + ". Puede agregar otros (por ejemplo Au): indique la columna de la BD de leyes y complete sus límites en la tabla de abajo. Los adicionales se evalúan en blancos y duplicados."),
+    f.EXTRAS.length ? h("div", { class: "grid-p", style: { gridTemplateColumns: "auto repeat(3, minmax(90px, 1fr)) auto" } },
+      h("span"), ["Columna en la BD", "Etiqueta", "Texto del informe"].map((c) => h("span", { class: "cab" }, c)), h("span"),
+      f.EXTRAS.map((x) => [h("span", { class: "eti" }, x.clave), x.columna, x.etiqueta, x.analito,
+        h("button", { class: "chico", title: "Quitar este elemento", onclick: () => { const o = conservar(); o.ELEMENTOS = o.ELEMENTOS.filter((y) => y.clave !== x.clave); repintar(o); } }, "✕")]).flat()) : null,
+    h("div", { class: "fila" }, h("button", { onclick: async () => {
+      const clave = await pedir("Agregar elemento", "Nombre del elemento (letras y números, por ejemplo AU):");
+      if (!clave) return;
+      const k = clave.trim().toUpperCase(), o = conservar();
+      o.ELEMENTOS = [...o.ELEMENTOS, { clave: k, columna: k, etiqueta: k.charAt(0) + k.slice(1).toLowerCase(), analito: k.charAt(0) + k.slice(1).toLowerCase() + " %" }];
+      repintar(o);
+    } }, "Agregar elemento…")));
+  async function guardar() {
+    err.textContent = "";
+    const r = await hacer("Guardando…", () => llamar("parametros_guardar", leer()).catch((e) => { err.textContent = "⚠ " + e.message; return null; }));
+    if (!r) return;
+    MINA.est = r.estado;
+    aviso(r.cambios ? "Parámetros guardados. Vuelva a procesar los datos en Importación." : "No hay cambios en los parámetros.", r.cambios ? "ok" : "", 7000);
+    if (r.cambios) minaParametros(cont);
+  }
+  anadir(cont, h("h1", null, "Parámetros"),
+    h("p", { class: "sub" }, "Límites de detección, factores, pendientes y elementos del proyecto. Se guardan dentro del proyecto; al cambiarlos hay que volver a procesar los datos."),
+    h("div", { class: "fila" }, h("button", { class: "pri", onclick: guardar }, "Guardar"),
+      h("button", { onclick: async () => { const d = await hacer("", () => llamar("parametros_defecto")); if (d) { minaParametros(cont, d); document.querySelector(".pagina .err").textContent = "Valores de fábrica cargados en el formulario; presione Guardar para aplicarlos."; } } }, "Restablecer valores de fábrica"),
+      h("button", { title: "Un solo Excel con parámetros y estándares", onclick: async () => {
+        const r = await hacer("", () => api("dialogo_guardar", "Configuracion_QAQC_mina.xlsx", "excel"));
+        if (r) { await hacer("Creando el libro…", () => llamar("config_exportar", r)); aviso("Libro de configuración creado: " + r, "ok", 8000); }
+      } }, "Descargar libro de configuración…"),
+      h("button", { class: "pri", onclick: async () => {
+        const r = await hacer("", () => api("dialogo_archivos", "excel", false));
+        if (!r || !r.length) return;
+        const v = await hacer("Leyendo el libro…", () => llamar("config_vista", r[0]));
+        if (!v) return;
+        const txt = v.cambios.length ? v.cambios.slice(0, 25).map((c) => `• ${c[0]}: ${c[1]} → ${c[2]}`).join("\n") + (v.cambios.length > 25 ? `\n… y ${v.cambios.length - 25} más` : "") : "(sin cambios respecto a lo guardado)";
+        if (!await confirmar("Importar libro de configuración", `Hojas leídas: ${v.hojas.join(", ")}.\nSe aplicarán ${v.cambios.length} cambios:\n\n${txt}\n\nDeberá volver a procesar los datos. ¿Continuar?`, "Aplicar")) return;
+        const clave = v.requiere_clave ? await pedir("Contraseña de estándares", "El libro cambia estándares: escriba la contraseña.", "", "password") : "";
+        if (v.requiere_clave && clave === null) return;
+        const x = await hacer("Aplicando…", () => llamar("config_aplicar", r[0], clave || ""));
+        if (x) { MINA.est = x.estado; aviso(`Configuración aplicada (${x.hojas.join(", ")}). Vuelva a procesar los datos.`, "ok", 8000); minaParametros(cont); }
+      } }, "Importar libro de configuración…")),
+    err, tarjeta("Elementos", g_elem),
+    h("div", { class: "cols dos" }, tarjeta("Límites de detección (% — Ag en g/t)", g_ld), h("div", null, tarjeta("Blancos", g_bl), tarjeta("Duplicados (hipérbola)", g_du, g_otros))),
+    h("p", { class: "nota" }, "Los estándares (media histórica, desviación y valor certificado) se editan en el botón «Parámetros» de la sección Estándares o en el libro de configuración."));
+}
+
+/* ------------------------------------------------------------ consultas hechas */
+async function minaConsultas(cont) {
+  const lista = await llamar("consultas");
+  const q = MINA.cons = MINA.cons || { clave: lista[0].clave, elem: "Todos" };
+  const info = lista.find((c) => c.clave === q.clave) || lista[0];
+  const elems = (await llamar("elementos")).map((e) => e.etiqueta);
+  const salida = h("div");
+  const ejecutar = async () => {
+    const r = await hacer("Consultando…", () => llamar("consulta", q.clave, q.elem));
+    if (!r) return;
+    vaciar(salida);
+    anadir(salida, h("p", { class: "sub" }, `${r.titulo}: ${r.filas.toLocaleString("es-PE")} filas` + (r.filas > 500 ? " (se muestran las primeras 500; exporte a Excel para verlas todas)" : "")),
+      r.filas ? tabla(r.tabla, { clase: "alta" }) : h("p", { class: "nota" }, "Ninguna fila cumple esta consulta."));
+  };
+  anadir(cont, h("h1", null, "Consultas"), h("p", { class: "sub" }, "Listas hechas sobre los datos procesados: elija una, ajuste el elemento y expórtela a Excel."));
+  if (minaRequiereProcesado(cont)) return;
+  anadir(cont, h("div", { class: "fila" }, "Consulta", selectorDe(lista.map((c) => [c.clave, c.titulo]), q.clave, (v) => { q.clave = v; refrescar(); }),
+    "Elemento", selectorDe(["Todos", ...elems], q.elem, (v) => { q.elem = v; }, { disabled: !info.elemento }),
+    h("button", { class: "pri", onclick: ejecutar }, "Consultar"),
+    h("button", { onclick: async () => {
+      const ruta = await hacer("", () => api("dialogo_guardar", `Consulta_${q.clave}.xlsx`, "excel"));
+      if (!ruta) return;
+      const r = await hacer("Exportando…", () => llamar("consulta_exportar", q.clave, ruta, q.elem));
+      if (r) aviso(`Exportado (${r.filas} filas): ${r.ruta}`, "ok", 8000);
+    } }, "Exportar a Excel…")), h("p", { class: "nota" }, info.descripcion), salida);
+  ejecutar();
 }

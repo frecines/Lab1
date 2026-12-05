@@ -259,3 +259,113 @@ def test_elemento_adicional_en_todo_el_flujo(tmp_path):
         assert dp.ELEM == dp.ELEM_BASE
     finally:
         dp.activar(dp.normalizar({}))
+
+
+# ------------------------------------------------------------------------- mina
+def _mina_con_datos(api, tmp_path, nombre="M1", extra_au=False):
+    import pandas as pd
+    from test_qaqc import datos_sinteticos
+    leyes, sec = datos_sinteticos()
+    if extra_au:
+        leyes["AU"] = (pd.to_numeric(leyes["CU"], errors="coerce") * 0.8).round(4)
+    f_leyes, f_sec = tmp_path / "bd.xlsx", tmp_path / "rep.xlsx"
+    with pd.ExcelWriter(f_leyes) as w:
+        leyes.to_excel(w, sheet_name="General", index=False)
+    with pd.ExcelWriter(f_sec) as w:
+        sec.to_excel(w, sheet_name="LEYES SGS", index=False, startrow=1)
+    ok(api.crear_proyecto("mina", str(tmp_path / "pm"), nombre))
+    ok(api.llamar("cargar_archivo", ["BD_Leyes", str(f_leyes)]))
+    ok(api.llamar("cargar_archivo", ["Reporte_QAQC", str(f_sec)]))
+    return ok(api.llamar("estado", []))
+
+
+@pytest.fixture()
+def restaurar_mina():
+    yield
+    import mina_parametros as mp
+    mp.activar(mp.normalizar({}))
+
+
+def test_mina_consultas(tmp_path, restaurar_mina):
+    api = Api(DialogosPrueba(), Ajustes(str(tmp_path / "aj.json")))
+    _mina_con_datos(api, tmp_path)
+    ok(api.llamar("procesar", ["1000", "1399", "(Todas)", "(Todos)"]))
+    lista = ok(api.llamar("consultas", []))
+    assert len(lista) == 7
+    for c in lista:
+        r = ok(api.llamar("consulta", [c["clave"], "Todos"]))
+        assert r["tabla"]["cols"], c["clave"]
+    ok(api.llamar("consulta_exportar", ["duplicados_mayor", str(tmp_path / "c.xlsx"), "Cu"]))
+    assert os.path.exists(tmp_path / "c.xlsx")
+
+
+def test_mina_libro_y_parametros(tmp_path, restaurar_mina):
+    api = Api(DialogosPrueba(), Ajustes(str(tmp_path / "aj.json")))
+    _mina_con_datos(api, tmp_path)
+    ruta = str(tmp_path / "cfg.xlsx")
+    ok(api.llamar("config_exportar", [ruta]))
+    assert set(openpyxl.load_workbook(ruta).sheetnames) == {"LEEME", "Parametros", "Estandares"}
+    assert ok(api.llamar("config_vista", [ruta]))["cambios"] == []
+    _editar(ruta, "Parametros", {(("Seccion", "LD_BLANCO_FINO"), ("Clave", "CU")): ("Valor", 0.002),
+                                 (("Seccion", "UMBRAL"), ("Clave", "FALLOS_BLANCO")): ("Valor", 8)})
+    v = ok(api.llamar("config_vista", [ruta]))
+    assert {c[0] for c in v["cambios"]} == {"LD_BF.CU", "UMBRAL_FALLOS_BLANCO"} and not v["requiere_clave"]
+    ok(api.llamar("config_aplicar", [ruta, ""]))
+    p = ok(api.llamar("parametros", []))["p"]
+    assert p["LD_BF"]["CU"] == 0.002 and p["UMBRAL_FALLOS_BLANCO"] == 8
+    import qaqc_config as cfg
+    assert cfg.LD_BLANCO_FINO["CU"] == 0.002 and cfg.BLANCOS["BF"]["ld"]["CU"] == 0.002
+    # un valor malo se rechaza con un mensaje claro y no cambia nada
+    _editar(ruta, "Parametros", {(("Seccion", "LD_BLANCO_FINO"), ("Clave", "CU")): ("Valor", "x")})
+    assert "no es un número" in api.llamar("config_vista", [ruta])["error"]
+    # los estandares exigen la contrasena
+    _editar(ruta, "Parametros", {(("Seccion", "LD_BLANCO_FINO"), ("Clave", "CU")): ("Valor", 0.002)})
+    wb = openpyxl.load_workbook(ruta)
+    ws = wb["Estandares"]
+    for fila in ws.iter_rows(min_row=3):
+        if fila[2].value:
+            fila[2].value = float(fila[2].value) * 1.05
+            break
+    wb.save(ruta)
+    v = ok(api.llamar("config_vista", [ruta]))
+    assert v["requiere_clave"] and any(c[0].startswith("estándar") for c in v["cambios"])
+    assert not api.llamar("config_aplicar", [ruta, "mala"])["ok"]
+    ok(api.llamar("config_aplicar", [ruta, "qaqc"]))
+
+
+def test_mina_elemento_adicional(tmp_path, restaurar_mina):
+    import docx
+    api = Api(DialogosPrueba(), Ajustes(str(tmp_path / "aj.json")))
+    _mina_con_datos(api, tmp_path, extra_au=True)
+    form = ok(api.llamar("parametros", []))["p"]
+    form["ELEMENTOS"] = [{"clave": "AU", "columna": "AU", "etiqueta": "Au", "analito": "Au g/t"}]
+    for k in ("LD_BF", "LD_BG", "LD_LAB", "LD_DUP"):
+        form[k]["AU"] = 0.01
+    r = ok(api.llamar("parametros_guardar", [form]))
+    assert r["cambios"] >= 1 and not r["estado"]["procesado"]
+    assert [e["clave"] for e in ok(api.llamar("elementos", []))][-1] == "AU"
+    e = ok(api.llamar("procesar", ["1000", "1399", "(Todas)", "(Todos)"]))
+    assert e["procesado"]
+    g = ok(api.llamar("graficos", ["duplicado", "DC"]))
+    assert any(x["nombre"] == "Au" for x in g["graficos"])
+    t = ok(api.llamar("tablas", []))
+    assert any("Au" in str(f) for f in t["Duplicado"]["filas"])
+    assert ok(api.llamar("consulta", ["leyes_altas", "Au"]))["filas"] == 30
+    d = ok(api.llamar("informe_datos", []))
+    d.update(para="A", de="B", anexo=False, acumulado=False)
+    ruta = ok(api.llamar("informe", [d]))["ruta"]
+    assert docx.Document(ruta).paragraphs
+    # reabrir el proyecto recuerda el elemento; un proyecto sin el vuelve a los de fabrica
+    ok(api.cerrar_proyecto())
+    ok(api.abrir_proyecto(str(tmp_path / "pm" / "M1")))
+    assert [x["clave"] for x in ok(api.llamar("elementos", []))][-1] == "AU"
+    ok(api.crear_proyecto("mina", str(tmp_path / "pm"), "M2"))
+    assert "AU" not in [x["clave"] for x in ok(api.llamar("elementos", []))]
+    # si la BD no trae la columna, el mensaje lo dice
+    form["ELEMENTOS"] = [{"clave": "PB", "columna": "PB", "etiqueta": "Pb", "analito": "Pb %"}]
+    for k in ("LD_BF", "LD_BG", "LD_LAB", "LD_DUP"):
+        form[k]["PB"] = 0.01
+    ok(api.abrir_proyecto(str(tmp_path / "pm" / "M1")))
+    ok(api.llamar("parametros_guardar", [form]))
+    r = api.llamar("procesar", ["1000", "1399", "(Todas)", "(Todos)"])
+    assert not r["ok"] and "PB" in r["error"]
