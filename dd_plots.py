@@ -184,30 +184,32 @@ def grafico_estandar(fig, d, tipo, e, p, exactitud=None):
 # ------------------------------------------------------------------------- LPD
 def grafico_lpd(fig, er, e, p):
     """Apoyo para el LPD: error relativo de cada par de pulpa contra su promedio."""
+    if eg.clasico():
+        return clasicos.grafico_lpd(fig, er, e, p)
     titulo = f"Error relativo vs ley promedio (duplicados de pulpa) - {e}"
     d = er[er.elem == e].dropna(subset=["ER", "promedio"])
     d = d[d.promedio > 0]
     if d.empty:
         return _sin_datos(fig, titulo)
-    ax = fig.add_subplot(111)
-    pt = ax.scatter(d.promedio, d.ER, s=20, color=AZUL, zorder=3)
-    _tooltip(fig, pt, lambda i: f"{d.COD_LAB.iloc[i]}\nprom {_f(d.promedio.iloc[i])}  "
-                                f"ER {_f(d.ER.iloc[i], 1)} %")
+    ax = eg.preparar(fig, derecha=0.95)
+    pt = eg.puntos(ax, d.promedio, d.ER, eg.AZUL)
+    _tooltip(fig, pt, lambda i: f"{d.COD_LAB.iloc[i]}\nprom {_f(d.promedio.iloc[i])}  ER {_f(d.ER.iloc[i], 1)} %")
     ax.set_xscale("log")
-    ax.axvline(p["LD"][e], color=GRIS, linestyle=":", linewidth=1.3, label=f"LD = {_f(p['LD'][e])}")
-    ax.axvline(p["LPD"][e], color=ROJO, linestyle="--", linewidth=1.3,
-               label=f"LPD (parámetro) = {_f(p['LPD'][e])}")
-    _cuadro(ax, [f"Pares = {len(d)}", "ER = |orig − dup| / promedio × 100"])
-    ax.set_title(titulo, fontsize=12, pad=14)
+    ax.axvline(p["LD"][e], color=eg.SUAVE, linestyle=":", linewidth=eg.lw(1.3), zorder=2)
+    ax.axvline(p["LPD"][e], color=eg.ROJO, linestyle="--", linewidth=eg.lw(1.3), zorder=2)
+    for x, texto, c in ((p["LD"][e], f"LD {_f(p['LD'][e])}", eg.SUAVE), (p["LPD"][e], f"LPD {_f(p['LPD'][e])}", eg.ROJO)):
+        ax.annotate(texto, xy=(x, 1), xycoords=("data", "axes fraction"), xytext=(4, -10), textcoords="offset points",
+                    fontsize=eg.fs(8), color=c, va="top")
     ax.set_xlabel(f"Promedio del par ({dp.UNIDAD[e]}, escala log)")
     ax.set_ylabel("Error relativo (%)")
-    ax.legend(loc="upper right", fontsize=8, frameon=False)
-    _estilo(ax)
-    fig.tight_layout()
+    eg.cabecera(fig, titulo, "ER = |original − duplicado| / promedio × 100", [(f"Pares {len(d)}", eg.SUAVE)])
+    eg.pie(fig, "Apoyo para definir el LPD")
 
 
 def grafico_densidad_grupo(fig, df, grupo_col, grupo, nombre, iteracion=2, col="sg"):
     """SG de las muestras de un solo grupo (alteracion o litologia), con media y bandas ±2SD/±3SD."""
+    if eg.clasico():
+        return clasicos.grafico_densidad_grupo(fig, df, grupo_col, grupo, nombre, iteracion, col)
     import dd_densidad as dd
     marc = dd.marcar_descartes(df, grupo_col, col, iteracion)
     s = marc[marc[grupo_col] == grupo].reset_index(drop=True)
@@ -215,55 +217,72 @@ def grafico_densidad_grupo(fig, df, grupo_col, grupo, nombre, iteracion=2, col="
     if s.empty or grupo not in resumen.index:
         return _sin_datos(fig, nombre)
     r = resumen.loc[grupo]
-    ax = fig.add_subplot(111)
+    ax = eg.preparar(fig)
     x = np.arange(1, len(s) + 1)
     ok = ~s.descartada.values
-    ax.scatter(x[ok], s[col][ok], s=22, color=AZUL, zorder=3, label="Muestras usadas")
-    if (~ok).any():
-        ax.scatter(x[~ok], s[col][~ok], s=40, color=ROJO, zorder=4, label="Descartadas")
-    ax.axhline(r.Media, color="#111827", linewidth=1.8, label=f"Media = {r.Media:.3f}")
+    rotulos = [(r.Media, f"Media {r.Media:.3f}", eg.VERDE)]
     if pd.notna(r.SD):
-        ax.axhline(r["+2SD"], color=NARANJA, linestyle="--", linewidth=1.2, label="±2SD")
-        ax.axhline(r["-2SD"], color=NARANJA, linestyle="--", linewidth=1.2)
-        ax.axhline(r["+3SD"], color=ROJO, linestyle=":", linewidth=1.2, label="±3SD")
-        ax.axhline(r["-3SD"], color=ROJO, linestyle=":", linewidth=1.2)
-    ax.set_title(f"{nombre} (N = {int(r['N usado'])})", fontsize=12, pad=12)
+        eg.banda(ax, r["-3SD"], r["+3SD"], eg.ROJO, 0.02)
+        eg.banda(ax, r["-2SD"], r["+2SD"], eg.AMBAR, 0.04)
+        for k, c in (("2SD", eg.AMBAR), ("3SD", eg.ROJO)):
+            for sg_ in ("+", "-"):
+                ax.axhline(r[sg_ + k], color=c, linestyle="--", linewidth=eg.lw(1), zorder=2)
+                rotulos.append((r[sg_ + k], ("+" if sg_ == "+" else "−") + k, c))
+    ax.axhline(r.Media, color=eg.VERDE, linewidth=eg.lw(1.4), zorder=2)
+    eg.puntos(ax, x[ok], s[col][ok], eg.AZUL)
+    if (~ok).any():
+        eg.puntos(ax, x[~ok], s[col][~ok], eg.ROJO, tam=48, zorder=4)
+    ax.margins(x=0.02)
+    eg.etiquetas_sin_solape(ax, rotulos)
     ax.set_xlabel("Muestra")
     ax.set_ylabel("SG (g/cm³)")
-    ax.legend(loc="upper right", fontsize=8, ncol=3, frameon=False)
-    _estilo(ax)
-    fig.tight_layout()
+    eg.cabecera(fig, nombre, f"{len(s)} muestras · {int((~ok).sum())} descartadas",
+                [(f"N usado {int(r['N usado'])}", eg.SUAVE)])
+    eg.pie(fig, "Rojo: descartadas (fuera de ±3SD)")
 
 
 # ----------------------------------------------------------------- Round Robin
 def grafico_round_robin(fig, d, estandar, e, divisor, unidad):
+    if eg.clasico():
+        return clasicos.grafico_round_robin(fig, d, estandar, e, divisor, unidad)
     titulo = f"Round Robin - {estandar} - {e}"
     x = d[(d.ESTANDAR == estandar) & (d.Elemento == e)]
     if x.empty:
         return _sin_datos(fig, titulo)
-    ax = fig.add_subplot(111)
+    ax = eg.preparar(fig)
+    f = x.iloc[0]
+    m, s2, s3 = f["Mean"] / divisor, f["Mean +2SD"] / divisor, f["Mean + 3SD"] / divisor
+    eg.banda(ax, m - (s3 - m), s3, eg.ROJO, 0.02)
+    eg.banda(ax, m - (s2 - m), s2, eg.AMBAR, 0.04)
+    ax.axhline(m, color=eg.VERDE, linewidth=eg.lw(1.4), zorder=2)
+    rotulos = [(m, f"Media {_f(m)}", eg.VERDE)]
+    for col, c, nombre in (("Mean +2SD", eg.AMBAR, "+2SD"), ("Mean -2SD", eg.AMBAR, "−2SD"),
+                           ("Mean + 3SD", eg.ROJO, "+3SD"), ("Mean -3SD", eg.ROJO, "−3SD")):
+        ax.axhline(f[col] / divisor, color=c, linestyle="--", linewidth=eg.lw(1), zorder=2)
+        rotulos.append((f[col] / divisor, nombre, c))
     labs = list(dict.fromkeys(x["Lab Code"]))
+    rng = np.random.default_rng(1)
     for i, lab in enumerate(labs):
         v = x[x["Lab Code"] == lab].Valor / divisor
-        ax.scatter([i] * len(v), v, s=18, color=AZUL, zorder=3)
-        ax.scatter([i], [v.mean()], marker="_", s=320, color="#111827", zorder=4)
-    f = x.iloc[0]
-    for col, color, estilo, nombre in (("Mean", VERDE, "-", "Media"), ("Mean +2SD", NARANJA, "--", "±2SD"),
-                                       ("Mean -2SD", NARANJA, "--", None), ("Mean + 3SD", ROJO, "--", "±3SD"),
-                                       ("Mean -3SD", ROJO, "--", None)):
-        ax.axhline(f[col] / divisor, color=color, linestyle=estilo, linewidth=1.1, label=nombre)
+        eg.puntos(ax, i + rng.uniform(-0.12, 0.12, len(v)), v, eg.AZUL, tam=20)
+        ax.hlines(v.mean(), i - 0.3, i + 0.3, color=eg.TINTA, linewidth=eg.lw(2), zorder=4)
     ax.set_xticks(range(len(labs)))
     ax.set_xticklabels(labs)
+    ax.grid(axis="x", visible=False)
+    lo, hi = min(f["Mean -3SD"] / divisor, (x.Valor / divisor).min()), max(s3, (x.Valor / divisor).max())
+    ax.set_ylim(lo - 0.03 * (hi - lo), hi + 0.03 * (hi - lo))
+    eg.etiquetas_sin_solape(ax, rotulos)
+    ax.set_xlabel("Laboratorio")
     ax.set_ylabel(f"{e} ({unidad})")
-    ax.set_title(titulo, fontsize=13, pad=14)
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.1), ncol=3, fontsize=8, frameon=False)
-    _estilo(ax)
-    fig.tight_layout()
+    eg.cabecera(fig, titulo, "Resultados de cada laboratorio frente al consenso", [(f"{len(labs)} laboratorios", eg.SUAVE)])
+    eg.pie(fig, "Línea negra: media del laboratorio")
 
 
 # --------------------------------------------------------------------- densidad
 def grafico_densidad(fig, df, grupo_col, nombres, iteracion=2, col="sg"):
     """SG por grupo: puntos usados, descartados (rojo), media y bandas ±2SD/±3SD."""
+    if eg.clasico():
+        return clasicos.grafico_densidad(fig, df, grupo_col, nombres, iteracion, col)
     import dd_densidad as dd
     titulo = "Densidad (SG) por " + ("alteración" if grupo_col == "alter" else "litología")
     if df.empty:
@@ -271,26 +290,25 @@ def grafico_densidad(fig, df, grupo_col, nombres, iteracion=2, col="sg"):
     marc = dd.marcar_descartes(df, grupo_col, col, iteracion)
     resumen = dd.resumen_por_iteracion(df, grupo_col, col, iteracion).set_index("grupo")
     grupos = sorted(resumen.index)
-    ax = fig.add_subplot(111)
+    h = fig.get_figheight()
+    ax = eg.preparar(fig, derecha=0.97, bajo=1.9 if h < 6 else 1.7)
     rng = np.random.default_rng(1)
     for i, g in enumerate(grupos):
         s = marc[marc[grupo_col] == g]
         jit = i + rng.uniform(-0.22, 0.22, len(s))
-        ax.scatter(jit[~s.descartada.values], s[~s.descartada][col], s=12, color=AZUL, alpha=0.75, zorder=3)
+        eg.puntos(ax, jit[~s.descartada.values], s[~s.descartada][col], eg.AZUL, tam=12, alpha=0.8)
         if s.descartada.any():
-            ax.scatter(jit[s.descartada.values], s[s.descartada][col], s=30, color=ROJO, zorder=4)
+            eg.puntos(ax, jit[s.descartada.values], s[s.descartada][col], eg.ROJO, tam=36, zorder=4)
         r = resumen.loc[g]
         if pd.notna(r.SD):
-            ax.vlines(i, r["-3SD"], r["+3SD"], color=ROJO, linewidth=1, zorder=2)
-            ax.vlines(i, r["-2SD"], r["+2SD"], color=NARANJA, linewidth=4, alpha=0.7, zorder=2)
-        ax.hlines(r.Media, i - 0.3, i + 0.3, color="#111827", linewidth=2, zorder=5)
+            ax.vlines(i, r["-3SD"], r["+3SD"], color=eg.ROJO, linewidth=eg.lw(1), alpha=0.5, zorder=2)
+            ax.vlines(i, r["-2SD"], r["+2SD"], color=eg.AMBAR, linewidth=eg.lw(4), alpha=0.35, zorder=2)
+        ax.hlines(r.Media, i - 0.3, i + 0.3, color=eg.TINTA, linewidth=eg.lw(2), zorder=5)
     ax.set_xticks(range(len(grupos)))
-    ax.set_xticklabels([f"{nombres.get(g, g)}\n(N={int(resumen.loc[g, 'N usado'])})" for g in grupos],
-                       fontsize=8, rotation=0)
+    ax.set_xticklabels([f"{str(nombres.get(g, g))[:24]}\n(N={int(resumen.loc[g, 'N usado'])})" for g in grupos],
+                       fontsize=eg.fs(7.5), rotation=40, ha="right")
+    ax.grid(axis="x", visible=False)
     ax.set_ylabel("SG (g/cm³)")
     etiqueta = ("Original", "1.ª iteración", "2.ª iteración")[iteracion]
-    ax.set_title(f"{titulo} - {etiqueta}", fontsize=13, pad=14)
-    _cuadro(ax, ["Negro: media", "Naranja: ±2SD   Rojo: ±3SD", "Puntos rojos: descartados"],
-            xy=(0.99, 0.03), va="bottom", ha="right")
-    _estilo(ax)
-    fig.tight_layout()
+    eg.cabecera(fig, f"{titulo} - {etiqueta}", "Distribución por grupo", [(f"{len(grupos)} grupos", eg.SUAVE)])
+    eg.pie(fig, "Negro: media · Ámbar: ±2SD · Rojo: ±3SD · Puntos rojos: descartados")

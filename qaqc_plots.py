@@ -104,27 +104,32 @@ def grafico_blanco(fig, df, elemento, titulo, tasa_error, meses=False):
 
 
 def grafico_precedente(fig, df, elemento, titulo):
+    if eg.clasico():
+        return clasicos.grafico_precedente(fig, df, elemento, titulo)
     prec = f"{elemento}_P"
     d = df.dropna(subset=[elemento, prec])
     if d.empty:
         return _sin_datos(fig, titulo)
     et = cfg.ETIQUETA[elemento]
-    ax = fig.add_subplot(111)
-    puntos = ax.scatter(d[prec], d[elemento], color="blue", label=elemento)
-    ax.axhline(d[f"{elemento}_MAV"].iloc[0], color="red", label="Max Accepted Value")
+    ax = eg.preparar(fig, derecha=0.93)
+    mav = float(d[f"{elemento}_MAV"].iloc[0])
+    techo = max(float(d[elemento].max()), mav) * 1.15
+    eg.banda(ax, mav, techo, eg.ROJO, 0.03)
+    ax.axhline(mav, color=eg.ROJO, linestyle="--", linewidth=eg.lw(1.3), zorder=2)
+    puntos = eg.puntos(ax, d[prec], d[elemento], eg.AZUL)
     if len(d) >= 2 and d[prec].nunique() > 1:
         pendiente, intercepto = np.polyfit(d[prec], d[elemento], 1)
         x = np.array([d[prec].min(), d[prec].max()])
-        ax.plot(x, intercepto + pendiente * x, color="green", linestyle="--",
-                label=f"Linear {et}")
+        ax.plot(x, intercepto + pendiente * x, color=eg.VERDE, linestyle="--", linewidth=eg.lw(1.3), zorder=2)
     _tooltip(fig, puntos, lambda i: f"SAMPLE_ID: {d['SAMPLE_ID'].iloc[i]}\n"
                                     f"{et} Prec: {_fmt(d[prec].iloc[i])}\n"
                                     f"{et}: {_fmt(d[elemento].iloc[i])}")
-    ax.set_title(titulo, fontsize=14, pad=20)
-    ax.set_ylabel("Ley Muestra Blanca")
-    ax.set_xlabel("Ley Muestra Precedente")
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=3)
-    fig.tight_layout()
+    ax.set_ylim(min(0, float(d[elemento].min())), techo)
+    eg.etiquetas_sin_solape(ax, [(mav, f"Máx. aceptado {_fmt(mav, 4)}", eg.ROJO)])
+    ax.set_ylabel("Ley de la muestra blanca")
+    ax.set_xlabel("Ley de la muestra precedente")
+    eg.cabecera(fig, titulo, "¿La muestra blanca se contamina con la ley de la anterior?", [(f"N {len(d)}", eg.SUAVE)])
+    eg.pie(fig, "Línea verde: tendencia lineal")
 
 
 # -------------------------------------------------------------- duplicados
@@ -170,43 +175,45 @@ def grafico_duplicado(fig, df, elemento, conf, tasa_error):
 
 def grafico_qq(fig, x, y, titulo, xlabel, ylabel, nombre_x, nombre_y,
                etiqueta="Q-Q Plot"):
+    if eg.clasico():
+        return clasicos.grafico_qq(fig, x, y, titulo, xlabel, ylabel, nombre_x, nombre_y, etiqueta)
     x, y = pd.Series(x).dropna(), pd.Series(y).dropna()
     if x.empty or y.empty:
         return _sin_datos(fig, titulo)
     percentiles = np.linspace(0, 100, 101)
     qx, qy = np.percentile(x, percentiles), np.percentile(y, percentiles)
-    ax = fig.add_subplot(111)
-    ax.plot(qx, qx, color="red", label="Y=X")
-    puntos = ax.scatter(qx, qy, color="blue", marker="x", label=etiqueta)
-    _tooltip(fig, puntos, lambda i: f"P{i}\n{nombre_x}: {_fmt(qx[i])}\n"
-                                    f"{nombre_y}: {_fmt(qy[i])}")
-    ax.set_title(titulo, fontsize=14, pad=20)
+    ax = eg.preparar(fig, derecha=0.96)
+    lim = max(qx.max(), qy.max()) * 1.03
+    ax.plot([0, lim], [0, lim], color=eg.ROJO, linewidth=eg.lw(1.3), zorder=2)
+    puntos = eg.puntos(ax, qx, qy, eg.AZUL)
+    _tooltip(fig, puntos, lambda i: f"P{i}\n{nombre_x}: {_fmt(qx[i])}\n{nombre_y}: {_fmt(qy[i])}")
+    ax.set_xlim(0, lim)
+    ax.set_ylim(0, lim)
     ax.set_xlabel(xlabel)
     ax.set_ylabel(ylabel)
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=3)
-    ax.grid(color="gray", linestyle="-", linewidth=0.5)
-    fig.tight_layout()
+    eg.cabecera(fig, titulo, "Percentiles 0–100 de ambas series; sobre la línea roja son iguales", [(f"N {len(x)}", eg.SUAVE)])
+    eg.pie(fig, "Línea roja: Y = X")
 
 
 def grafico_rd(fig, df, col_prom, col_rd, titulo, etiqueta, id_col="SAMPLE_ID"):
     """RD-Plot: diferencia relativa vs promedio del par + media movil del RD."""
+    if eg.clasico():
+        return clasicos.grafico_rd(fig, df, col_prom, col_rd, titulo, etiqueta, id_col)
     d = df.dropna(subset=[col_prom, col_rd]).sort_values(col_prom)
     if d.empty:
         return _sin_datos(fig, titulo)
-    ax = fig.add_subplot(111)
-    puntos = ax.scatter(d[col_prom], d[col_rd], color="blue", label=f"RD Plot {etiqueta}")
+    ax = eg.preparar(fig, derecha=0.96)
+    ax.axhline(0, color=eg.SUAVE, linewidth=eg.lw(0.9), zorder=1)
+    puntos = eg.puntos(ax, d[col_prom], d[col_rd], eg.AZUL)
     movil = d[col_rd].rolling(cfg.VENTANA_MEDIA_MOVIL_RD, min_periods=1, center=True).mean()
-    ax.plot(d[col_prom], movil, color="red", label="Media Movil")
-    ax.axhline(0, color="black", linewidth=0.8)
+    ax.plot(d[col_prom], movil, color=eg.COBRE, linewidth=eg.lw(2), zorder=4)
     _tooltip(fig, puntos, lambda i: f"SAMPLE_ID: {d[id_col].iloc[i]}\n"
                                     f"{etiqueta} prom: {_fmt(d[col_prom].iloc[i])}\n"
                                     f"RD {etiqueta}: {_fmt(d[col_rd].iloc[i], 2)}")
-    ax.set_title(titulo, fontsize=14, pad=20)
-    ax.set_xlabel("Promedio")
-    ax.set_ylabel("% RD")
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=2)
-    ax.grid(color="gray", linestyle="-", linewidth=0.5)
-    fig.tight_layout()
+    ax.set_xlabel("Promedio del par")
+    ax.set_ylabel("Diferencia relativa (%)")
+    eg.cabecera(fig, titulo, "Diferencia relativa frente al promedio del par", [(f"N {len(d)}", eg.SUAVE)])
+    eg.pie(fig, "Línea cobre: media móvil del RD")
 
 
 # -------------------------------------------------------------- estandares
@@ -271,56 +278,57 @@ def cfg_clase(sesgo):
 
 # --------------------------------------------------------- control externo
 def grafico_rma(fig, pares, etiqueta, unidad, sesgo):
-    titulo = f"External Controls ({cfg.LAB_INTERNO} vs {cfg.LAB_EXTERNO})"
+    if eg.clasico():
+        return clasicos.grafico_rma(fig, pares, etiqueta, unidad, sesgo)
+    titulo = f"Control externo ({cfg.LAB_INTERNO} vs {cfg.LAB_EXTERNO}) - {etiqueta}"
     if pares.empty:
-        return _sin_datos(fig, f"{titulo} - {etiqueta}")
+        return _sin_datos(fig, titulo)
     x, y = pares["X"], pares["Y"]
-    ax = fig.add_subplot(111)
-    puntos = ax.scatter(x, y, color="#339966", edgecolor="black", s=30, marker="^",
-                        label="Check\nSamples")
+    ax = eg.preparar(fig, derecha=0.96)
+    lim = float(max(x.max(), y.max())) * 1.03
+    ax.plot([0, lim], [0, lim], color=eg.SUAVE, linestyle="--", linewidth=eg.lw(1), zorder=1)
+    puntos = eg.puntos(ax, x, y, eg.AZUL)
     pendiente, intercepto = recta_rma(x, y)
-    xr = np.array([x.min(), x.max()])
     if np.isfinite(pendiente):
-        ax.plot(xr, intercepto + pendiente * xr, color="red", label="RMA\nTrend")
-    ax.plot([0, x.max()], [0, x.max()], color="#5089BC", label="Y=X")
+        xr = np.array([x.min(), x.max()])
+        ax.plot(xr, intercepto + pendiente * xr, color=eg.ROJO, linewidth=eg.lw(1.5), zorder=3)
     _tooltip(fig, puntos, lambda i: f"SAMPLE_ID: {pares['SAMPLE_ID'].iloc[i]}\n"
                                     f"{etiqueta} SGS: {_fmt(x.iloc[i])}\n"
                                     f"{etiqueta} Cert: {_fmt(y.iloc[i])}")
-    ax.set_title(titulo, fontsize=14, pad=20,
-                 bbox=dict(facecolor="#FFFF99", edgecolor="black", boxstyle="round,pad=0.5"))
+    ax.set_xlim(0, lim)
+    ax.set_ylim(0, lim)
     ax.set_xlabel(f"{cfg.LAB_INTERNO} {etiqueta} {unidad}")
     ax.set_ylabel(f"{cfg.LAB_EXTERNO} {etiqueta} {unidad}")
-    ax.legend(loc="center left", bbox_to_anchor=(1, 0.5), edgecolor="black")
-    sin_borde = dict(boxstyle="round,pad=0.3", edgecolor="white", facecolor="white")
-    ax.annotate("Sesgo", xy=(1.03, 0.39), xycoords="axes fraction", fontsize=15,
-                fontweight="bold", bbox=sin_borde)
-    ax.annotate(f"{_fmt(sesgo, 2)}%", xy=(1.03, 0.35), xycoords="axes fraction",
-                fontsize=15, color="red", fontweight="bold", bbox=sin_borde)
-    ax.grid(color="gray", linestyle="-", linewidth=0.5)
-    fig.tight_layout()
+    clase = "ACEPTABLE" if pd.notna(sesgo) and abs(sesgo) <= cfg.SESGO_ACEPTABLE else \
+        "CUESTIONABLE" if pd.notna(sesgo) and abs(sesgo) <= cfg.SESGO_CUESTIONABLE else "INACEPTABLE"
+    eg.cabecera(fig, titulo, "Tendencia RMA frente a la línea Y = X",
+                [(f"Sesgo {_fmt(sesgo, 2)} %", eg.color_clase(clase)), (f"N {len(pares)}", eg.SUAVE)])
+    eg.pie(fig, "Línea roja: tendencia RMA · Línea gris: Y = X")
 
 
 def grafico_cuss(fig, bd_rma, incluir_cuci):
-    titulo = "CuCi vs CUSS" if incluir_cuci else \
-        f"CUSS {cfg.LAB_EXTERNO} vs SGS Toromocho"
+    if eg.clasico():
+        return clasicos.grafico_cuss(fig, bd_rma, incluir_cuci)
+    titulo = "CuCi vs CuSS" if incluir_cuci else f"CuSS {cfg.LAB_EXTERNO} vs SGS Toromocho"
     if "CUOX" not in bd_rma:
         return _sin_datos(fig, titulo)
     d = bd_rma.dropna(subset=["CUOX", "CuSS_ct"]).sort_values("SAMPLE_ID")
     if d.empty:
         return _sin_datos(fig, titulo)
-    series = [("CuSS_ct", "orange", "CuSS% Certimin", "CuSS_Cert")]
+    series = [("CuSS_ct", eg.AMBAR, "CuSS% Certimin", "CuSS_Cert")]
     if incluir_cuci and "CuCi_ct" in d:
-        series.append(("CuCi_ct", "red", "CuCi% Certimin", "CuCi_Cert"))
-    series.append(("CUOX", "blue", "CuSS% SGS Toromocho", "CuSS_Toro"))
-    ax = fig.add_subplot(111)
+        series.append(("CuCi_ct", eg.ROJO, "CuCi% Certimin", "CuCi_Cert"))
+    series.append(("CUOX", eg.AZUL, "CuSS% SGS Toromocho", "CuSS_Toro"))
+    ax = eg.preparar(fig, derecha=0.82)
+    rotulos = []
     for col, color, nombre, corto in series:
-        ax.plot(d["SAMPLE_ID"], d[col], color=color, zorder=2)
-        puntos = ax.scatter(d["SAMPLE_ID"], d[col], color=color, label=nombre, zorder=3)
-        _tooltip(fig, puntos, lambda i, c=col, n=corto: (
-            f"SAMPLE_ID: {d['SAMPLE_ID'].iloc[i]}\n{n}: {_fmt(d[c].iloc[i])}"))
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.07), shadow=True, ncol=3)
-    ax.set_title(titulo)
-    ax.set_xlabel("Muestras")
-    ax.set_ylabel("%Cu Valores")
-    ax.grid(True)
-    fig.tight_layout()
+        ax.plot(d["SAMPLE_ID"], d[col], color=color, linewidth=eg.lw(1.3), zorder=2)
+        puntos = eg.puntos(ax, d["SAMPLE_ID"], d[col], color)
+        _tooltip(fig, puntos, lambda i, c=col, n=corto: f"SAMPLE_ID: {d['SAMPLE_ID'].iloc[i]}\n{n}: {_fmt(d[c].iloc[i])}")
+        rotulos.append((float(d[col].iloc[-1]), nombre, color))
+    ax.margins(x=0.01)
+    eg.etiquetas_sin_solape(ax, rotulos)
+    ax.set_xlabel("Muestras (SAMPLE_ID)")
+    ax.set_ylabel("%Cu")
+    eg.cabecera(fig, titulo, "Comparación de las series por muestra", [(f"N {len(d)}", eg.SUAVE)])
+    eg.pie(fig, "Cada serie se rotula al final de su línea")
