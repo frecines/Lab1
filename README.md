@@ -89,7 +89,7 @@ Densidad → Round Robin → Exportar. Calcula duplicados (hipérbola), blancos,
   nunca se modifica («Original» vs «Con cambios»). Round Robin y estado de certificado se marcan a mano.
 - **Informe Word** (*Exportar*): usa el formato del modelo (`plantillas/informe_diamantina.docx`, el
   informe de setiembre 2026 sin imágenes): memo, resumen, tablas 1 a 7, textos con las cifras
-  calculadas, gráficos, densidad, conclusiones y Anexo 1. Lo que no se deduce de los datos (envíos,
+  calculadas, gráficos, densidad, conclusiones y Anexo 1. Se eligen los **batches** que entran en el informe (por defecto los del alcance de Parámetros; todos, rango o sueltos): todo se calcula solo con ellos y el archivo lleva el rango (`..._B19-30.docx`). Lo que no se deduce de los datos (envíos,
   causas, recomendaciones) se escribe en el formulario; lo que queda vacío aparece como «[completar]».
 Pruebas con datos reales: `QAQC_DD_DATOS=<carpeta datos> python -m pytest tests`
 (sin la variable se omiten solo esas pruebas).

@@ -320,3 +320,36 @@ def test_densidad_actualizar_y_leyendas_internas(api, tmp_path):
     ley["alter"] = [f for f in ley["alter"] if f[0] != 2]
     sl = ok(api.llamar("leyendas_guardar", [ley]))["sin_leyenda"]
     assert sl["alter"] == [2]
+
+
+def test_rangos_de_batches_para_el_informe():
+    import dd_informe as di
+    assert di.rango_texto([19, 20, 21, 23, 30, 31]) == "19 al 21, 23 y 30 al 31" and di.rango_texto([5]) == "05"
+    assert di.etiqueta_batches([19, 20, 21, 23, 30]) == "B19-21_23_30" and di.etiqueta_batches([44]) == "B44"
+
+
+@pytest.mark.skipif(not DATOS, reason="QAQC_DD_DATOS no definido")
+def test_informe_por_cantidad_de_batches(api, tmp_path):
+    import docx
+    ok(api.crear_proyecto("diamantina", str(tmp_path), "B1"))
+    j = lambda *a: os.path.join(DATOS, *a)  # noqa: E731
+    shutil.copy(j("parametros.json"), api._proyecto.ruta_parametros())
+    ok(api.llamar("agregar", ["Batch", [j("BATCH.xlsx")]]))
+    ok(api.llamar("agregar", ["Leyes", sorted(os.path.join(DATOS, "leyes_todas", n) for n in os.listdir(j("leyes_todas")))]))
+    lista = ok(api.llamar("informe_batches", []))
+    assert lista["alcance"] == [19, 44]
+    por_defecto = [x["batch"] for x in lista["batches"] if x["en_alcance"] and x["con_resultados"]]
+    assert por_defecto[0] == 19 and len(por_defecto) == 26
+    datos = ok(api.llamar("informe_datos", []))
+    datos.update(graficos=False, anexo=False, batches=[19, 20, 21, 23])
+    ruta = ok(api.llamar("informe", [datos]))["ruta"]
+    assert ruta.endswith("_B19-21_23.docx")
+    doc = docx.Document(ruta)
+    t1 = doc.tables[1]
+    assert [r.cells[0].text for r in t1.rows[1:]] == ["19", "20", "21", "23"]
+    total = sum(int(r.cells[4].text) for r in t1.rows[1:])
+    texto = "\n".join(p.text for p in doc.paragraphs)
+    assert f"que incluyen {total} muestras" in texto and "19 al 21 y 23" in texto
+    # el alcance guardado en Parametros no cambia
+    assert ok(api.llamar("parametros", []))["p"]["batch_hasta"] == 44 and ok(api.llamar("estado", []))["muestras"] == 4676
+    assert not api.llamar("informe", [dict(datos, batches=[9999])])["ok"]

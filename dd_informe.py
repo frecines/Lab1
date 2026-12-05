@@ -54,6 +54,39 @@ def ruta_plantilla():
 
 
 # ----------------------------------------------------------------------- texto
+def rango_texto(batches):
+    """[19, 20, 21, 23] -> '19 al 21 y 23' (agrupa los consecutivos; numeros con dos cifras)."""
+    b = sorted({int(x) for x in batches})
+    grupos, ini = [], None
+    for i, x in enumerate(b):
+        if ini is None:
+            ini = prev = x
+        elif x == prev + 1:
+            prev = x
+        else:
+            grupos.append((ini, prev))
+            ini = prev = x
+    if ini is not None:
+        grupos.append((ini, prev))
+    partes = [f"{a:02d}" if a == z else f"{a:02d} al {z:02d}" for a, z in grupos]
+    return lista(partes)
+
+
+def etiqueta_batches(batches):
+    """Texto corto para el nombre del archivo: 'B19-44' o 'B19-26_28-30'."""
+    b = sorted({int(x) for x in batches})
+    trozos, ini, prev = [], None, None
+    for x in b + [None]:
+        if ini is None:
+            ini = prev = x
+        elif x is not None and x == prev + 1:
+            prev = x
+        else:
+            trozos.append(f"{ini}" if ini == prev else f"{ini}-{prev}")
+            ini = prev = x
+    return "B" + "_".join(trozos)
+
+
 def f3(x):
     return "-" if pd.isna(x) else f"{x:.3f}"
 
@@ -356,7 +389,7 @@ def generar(ruta, est, datos, incluir_graficos=True, incluir_anexo=True, avance=
     t1, t3, t4, t5 = t["T1_Batches"], c["t3"], c["t4"], c["t5"]
     inf = Informe()
     n_batches = len(t1)
-    batch_desde, batch_hasta = int(t1.BATCH.min()), int(t1.BATCH.max())
+    texto_batches = rango_texto(t1.BATCH)
     ri = lambda clave: c["t2"][clave][1]          # noqa: E731
     n_ctrl = lambda clave: c["t2"][clave][0]      # noqa: E731
     DC, DG, DP, BF, BG = "Duplicado Campo (ddh)", "Duplicado Grueso (Rechazo)", "Duplicado Pulpa", "Blanco Fino", "Blanco Grueso (Caliza)"
@@ -390,7 +423,7 @@ def generar(ruta, est, datos, incluir_graficos=True, incluir_anexo=True, avance=
     inf.p("texto", f"Al {cierre}, se recibieron los resultados de análisis químico correspondiente a "
                    f"{v(datos, 'batches_recibidos')} batches, que comprenden un total de {v(datos, 'muestras_recibidas')} muestras."
                    f"{previo.replace('  ', ' ')} el análisis y la revisión de los resultados correspondientes a los batches "
-                   f"{batch_desde:02d} al {batch_hasta:02d}, que incluyen {c['total']} muestras, recibidos hasta la fecha "
+                   f"{texto_batches}, que incluyen {c['total']} muestras, recibidos hasta la fecha "
                    f"de cierre indicada.")
     inf.vacio()
     inf.leyenda_tabla("Detalle de muestras evaluadas en este informe")
@@ -662,7 +695,7 @@ def generar(ruta, est, datos, incluir_graficos=True, incluir_anexo=True, avance=
 
     # ---- 4. conclusiones
     inf.p("sec", "4.0 CONCLUSIONES Y RECOMENDACIONES")
-    inf.p("texto", f"- Durante el periodo evaluado (batches {batch_desde:02d} al {batch_hasta:02d}), se recibieron resultados de "
+    inf.p("texto", f"- Durante el periodo evaluado (batches {texto_batches}), se recibieron resultados de "
                    f"{num(c['total'])} muestras distribuidas en {n_batches} batches, incluyendo muestras ordinarias y muestras de control QA/QC.")
     inf.p("texto", f"- La evaluación de la precisión, mediante Duplicados de Campo, Duplicados Gruesos y Duplicados de Pulpa, presenta los "
                    f"siguientes resultados. Los Duplicados de Campo muestran una precisión {frase_clases(filas_cls(sub[DC]))}. Los duplicados "

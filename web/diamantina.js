@@ -498,13 +498,36 @@ function graficoLPD(caja, r, alElegir) {
 async function ddInforme() {
   const d = await hacer("", () => llamar("informe_datos"));
   if (!d) return;
+  const B = await hacer("", () => llamar("informe_batches"));
+  if (!B) return;
+  const elegidos = new Set(B.batches.filter((x) => x.en_alcance && x.con_resultados > 0).map((x) => x.batch));
+  const resumenSel = h("div", { class: "nota", style: { margin: "6px 0" } });
+  const checks = {};
+  const actualizarSel = () => {
+    const sel = B.batches.filter((x) => elegidos.has(x.batch));
+    resumenSel.textContent = sel.length ? `Seleccionados: ${sel.length} batches · ${sel.reduce((s, x) => s + x.con_resultados, 0).toLocaleString("es-PE")} muestras con resultados (batches ${sel.map((x) => x.batch).join(", ")}).` : "Ningún batch seleccionado.";
+  };
+  const poner = (fn) => { B.batches.forEach((x) => { fn(x) ? elegidos.add(x.batch) : elegidos.delete(x.batch); checks[x.batch].checked = elegidos.has(x.batch); }); actualizarSel(); };
+  const desde = h("input", { style: { width: "70px" }, placeholder: "desde", inputMode: "numeric" }), hasta = h("input", { style: { width: "70px" }, placeholder: "hasta", inputMode: "numeric" });
+  const tablaB = h("div", { class: "tabla", style: { maxHeight: "230px" } }, h("table", null,
+    h("thead", null, h("tr", null, ["", "Batch", "Sondaje", "Muestras", "Con resultados"].map((c) => h("th", null, c)))),
+    h("tbody", null, B.batches.map((x) => h("tr", { style: { opacity: x.con_resultados ? 1 : 0.5 } },
+      h("td", null, (checks[x.batch] = h("input", { type: "checkbox", checked: elegidos.has(x.batch), disabled: !x.con_resultados, onchange: (ev) => { ev.target.checked ? elegidos.add(x.batch) : elegidos.delete(x.batch); actualizarSel(); } }))),
+      h("td", null, x.batch), h("td", null, x.sondaje), h("td", { class: "n" }, x.muestras), h("td", { class: "n" }, x.con_resultados))))));
+  actualizarSel();
   const f = {};
   const txt = (k, etiqueta, ayuda) => [h("label", null, etiqueta), h("div", null, (f[k] = h("input", { value: d[k] ?? "", style: { width: "100%" } })), ayuda ? h("div", { class: "nota" }, ayuda) : null)];
   const area = (k, etiqueta, ayuda) => [h("label", { style: { alignSelf: "start", paddingTop: "6px" } }, etiqueta), h("div", null, (f[k] = h("textarea", { rows: 3, style: { width: "100%" } }, d[k] ?? "")), ayuda ? h("div", { class: "nota" }, ayuda) : null)];
   const graficos = h("input", { type: "checkbox", checked: d.graficos }), anexo = h("input", { type: "checkbox", checked: d.anexo });
   const cuerpo = h("div", null,
     h("p", { class: "nota" }, "Evaluación: " + d.resumen + ". Lo que deje vacío aparecerá como «[completar]» en el Word. Las fechas pueden escribirse como 02/10/2026."),
-    h("h2", null, "Memo"), h("div", { class: "form" }, txt("para", "Para:"), txt("de", "De:"), txt("fecha", "Fecha del memo:"), txt("asunto", "Asunto:"), txt("mes", "Mes del informe:"), txt("anio", "Año:")),
+    h("h2", null, "Batches del informe"),
+    h("p", { class: "nota" }, "El informe se hace por cantidad de batches: marque los que van en este informe (por defecto, los del alcance de Parámetros). Las tablas, textos y gráficos se calculan solo con ellos; los parámetros guardados no cambian."),
+    h("div", { class: "fila" }, h("button", { class: "chico", onclick: () => poner((x) => x.con_resultados > 0) }, "Todos"), h("button", { class: "chico", onclick: () => poner(() => false) }, "Ninguno"),
+      h("button", { class: "chico", onclick: () => poner((x) => x.en_alcance && x.con_resultados > 0) }, "Alcance de Parámetros"), h("span", { class: "espacio" }), "Rango:", desde, "al", hasta,
+      h("button", { class: "chico", onclick: () => { const a = +desde.value, z = +hasta.value; if (a && z) poner((x) => x.con_resultados > 0 && x.batch >= a && x.batch <= z); } }, "Aplicar")),
+    tablaB, resumenSel,
+    h("h2", { style: { marginTop: "14px" } }, "Memo"), h("div", { class: "form" }, txt("para", "Para:"), txt("de", "De:"), txt("fecha", "Fecha del memo:"), txt("asunto", "Asunto:"), txt("mes", "Mes del informe:"), txt("anio", "Año:")),
     h("h2", { style: { marginTop: "14px" } }, "Resumen (envíos y recepción)"), h("div", { class: "form" },
       txt("laboratorio", "Laboratorio:"), txt("fecha_inicio_envios", "Envíos desde:"), txt("fecha_cierre", "Fecha de cierre:"), txt("muestras_enviadas", "Muestras enviadas:"),
       txt("batches_enviados", "Batches enviados:"), txt("muestras_con_controles_lab", "Muestras incl. controles del laboratorio:"),
@@ -519,6 +542,8 @@ async function ddInforme() {
   if (!await m.promesa) return;
   const datos = Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value]));
   datos.graficos = graficos.checked; datos.anexo = anexo.checked;
+  datos.batches = [...elegidos].sort((p, q) => p - q);
+  if (!datos.batches.length) return aviso("Seleccione al menos un batch para el informe.", "error");
   const r = await hacer("Generando el informe Word (puede tardar un minuto)…", () => llamar("informe", datos));
   if (r && await confirmar("Informe generado", `Se generó el informe:\n${r.ruta}\n\n¿Abrirlo ahora?`, "Abrir")) abrirRuta(r.ruta);
 }

@@ -74,7 +74,7 @@ class Diamantina:
                 "parametros_guardar", "datos", "ajuste_rapido", "quitar_ajustes", "bitacora",
                 "bitacora_guardar", "bitacora_importar", "bitacora_exportar", "resultados", "set_manual",
                 "set_control_externo", "grafico", "densidad", "rr", "rr_aplicar", "exportar",
-                "abrir_ruta_proyecto", "abrir_entradas", "lpd_datos", "lpd_guardar", "informe_datos", "informe", "conteo_entradas", "densidad_actualizar", "leyendas", "leyendas_guardar", "leyendas_importar",
+                "abrir_ruta_proyecto", "abrir_entradas", "lpd_datos", "lpd_guardar", "informe_datos", "informe", "conteo_entradas", "informe_batches", "densidad_actualizar", "leyendas", "leyendas_guardar", "leyendas_importar",
                 "leyendas_plantilla", "leyendas_restablecer", "info_base")
 
     def __init__(self, proyecto, ajustes=None):
@@ -509,16 +509,52 @@ class Diamantina:
                 "graficos": True, "anexo": True,
                 "resumen": f"{len(t1)} batches ({int(t1.BATCH.min())} al {int(t1.BATCH.max())}), {len(est.res.m_original)} muestras evaluadas"}
 
+    def informe_batches(self):
+        """Batches disponibles para el informe, con sus muestras y cuales estan dentro del alcance de Parametros."""
+        est = self.e
+        if est.batch is None or est.leyes is None:
+            raise ValueError("Cargue el batch y las leyes primero.")
+        b = est.batch.assign(con=est.batch.COD_LAB.isin(set(est.leyes.COD_LAB)))
+        g = b.groupby("BATCH").agg(muestras=("COD_LAB", "size"), con_resultados=("con", "sum"),
+                                   sondaje=("HOLE_NUMBER", lambda s: s.astype(str).mode().iloc[0] if len(s) else "")).reset_index()
+        p = est.p
+        return wu.limpiar({"batches": [{"batch": int(r.BATCH), "muestras": int(r.muestras), "con_resultados": int(r.con_resultados),
+                                        "sondaje": r.sondaje, "en_alcance": bool(p["batch_desde"] <= r.BATCH <= p["batch_hasta"])}
+                                       for r in g.itertuples()],
+                           "alcance": [p["batch_desde"], p["batch_hasta"]]})
+
+    def _estado_para_batches(self, seleccion):
+        """Copia del estado con los resultados calculados solo para los batches elegidos (no cambia los parametros guardados)."""
+        import copy
+        est = self.e
+        sel = sorted({int(x) for x in seleccion})
+        if not sel:
+            raise ValueError("Seleccione al menos un batch para el informe.")
+        if sel == sorted(int(x) for x in est.res.m_original.BATCH.unique()):
+            return est, sel
+        p2 = dict(est.p, batch_desde=min(sel), batch_hasta=max(sel))
+        est2 = copy.copy(est)
+        est2.p = p2
+        est2.res = dc.Resultado(est.batch[est.batch.BATCH.isin(sel)], est.leyes, est.bit, p2)
+        if not len(est2.res.m_original):
+            raise ValueError("Los batches elegidos no tienen muestras con resultados.")
+        return est2, sorted(int(x) for x in est2.res.m_original.BATCH.unique())
+
     def informe(self, datos):
         est = self.e
         if est.res is None:
             raise ValueError("Cargue el batch y las leyes primero.")
         datos = dict(datos)
+        sel = datos.get("batches")
+        if sel:
+            est, sel = self._estado_para_batches(sel)
+            datos["_batches"] = sel
         if self.ajustes:
             for k_ajuste, k in (("dd_informe_para", "para"), ("dd_informe_de", "de"), ("dd_informe_asunto", "asunto"),
                                 ("dd_informe_lab", "laboratorio"), ("dd_informe_recom", "recomendaciones")):
                 self.ajustes.set(k_ajuste, datos.get(k, ""))
-        nombre = f"Informe_QAQC_Diamantina_{datos.get('mes', '')}{datos.get('anio', '')}.docx".replace(" ", "_")
+        etiqueta = "_" + dd_informe.etiqueta_batches(sel) if sel else ""
+        nombre = f"Informe_QAQC_Diamantina_{datos.get('mes', '')}{datos.get('anio', '')}{etiqueta}.docx".replace(" ", "_")
         ruta = os.path.join(self.proyecto.resultados, nombre)
         dd_informe.generar(ruta, est, datos, bool(datos.get("graficos", True)), bool(datos.get("anexo", True)))
         self.proyecto.registrar("Informe Word", ruta)
