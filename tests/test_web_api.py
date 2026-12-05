@@ -261,3 +261,62 @@ def test_recorrido_inicial_se_recuerda(api, tmp_path):
     pasos = ok(api.llamar("entradas", []))["tipos"]
     assert [(t["paso"], t["obligatorio"]) for t in pasos.values()] == [(1, True), (2, True), (3, False), (4, False)]
     assert not any(".xlsx" in t["ayuda"] or "PELIM" in t["ayuda"] or "ALL_DATA" in t["ayuda"] for t in pasos.values())
+
+
+def test_leyendas_internas_editables_e_importables(api, tmp_path):
+    import dd_leyendas as ley
+    ok(api.crear_proyecto("diamantina", str(tmp_path), "L1"))
+    r = ok(api.llamar("leyendas", []))
+    assert not r["propias"] and len(r["leyendas"]["alter"]) == 16 and len(r["leyendas"]["lito"]) == 19
+    # editar: agregar un codigo nuevo y guardar
+    datos = r["leyendas"]
+    datos["alter"].append([30, "Alteración nueva", "nva"])
+    r = ok(api.llamar("leyendas_guardar", [datos]))
+    assert r["propias"] and [30, "Alteración nueva", "nva"] in r["leyendas"]["alter"]
+    assert not api.llamar("leyendas_guardar", [{"alter": [[1, "a", ""], [1, "b", ""]], "lito": []}])["ok"]      # codigo repetido
+    assert not api.llamar("leyendas_guardar", [{"alter": [["x", "a", ""]], "lito": []}])["ok"]                # codigo no numerico
+    # plantilla -> se llena -> se importa (combina con lo que hay)
+    plantilla = str(tmp_path / "plantilla.xlsx")
+    ok(api.llamar("leyendas_plantilla", [plantilla]))
+    import pandas as pd
+    with pd.ExcelWriter(plantilla) as w:
+        pd.DataFrame({"Codigo": [40, 2], "Descripcion": ["Argílica avanzada", "Potásica (editada)"], "Abreviatura": ["aa", "bio"]}).to_excel(w, sheet_name="Alteracion", index=False)
+        pd.DataFrame({"Codigo": [50], "Descripcion": ["Litología nueva"], "Abreviatura": ["ln"]}).to_excel(w, sheet_name="Litologia", index=False)
+    imp = ok(api.llamar("leyendas_importar", [plantilla, ok(api.llamar("leyendas", []))["leyendas"]]))
+    cods = [f[0] for f in imp["leyendas"]["alter"]]
+    assert 40 in cods and 30 in cods and cods.count(2) == 1
+    assert [f for f in imp["leyendas"]["alter"] if f[0] == 2][0][1] == "Potásica (editada)" and imp["leidos"] == {"alter": 2, "lito": 1}
+    # CSV con columna Tipo
+    csv_ = tmp_path / "ley.csv"
+    csv_.write_text("Tipo;Codigo;Descripcion;Abreviatura\nlitologia;60;Otra;ot\nalteracion;61;Otra alt;oa\n", encoding="utf-8")
+    imp = ok(api.llamar("leyendas_importar", [str(csv_), imp["leyendas"]]))
+    assert [60, "Otra", "ot"] in imp["leyendas"]["lito"] and [61, "Otra alt", "oa"] in imp["leyendas"]["alter"]
+    # restablecer vuelve a los internos
+    assert not ok(api.llamar("leyendas_restablecer", []))["propias"]
+    assert len(ley.predeterminadas()["alter"]) == 16
+
+
+@pytest.mark.skipif(not DATOS, reason="QAQC_DD_DATOS no definido")
+def test_densidad_actualizar_y_leyendas_internas(api, tmp_path):
+    ok(api.crear_proyecto("diamantina", str(tmp_path), "D5"))
+    maestro = os.path.join(DATOS, "BD_KPDI_MUESTRAS_DENSIDAD.xlsx")
+    assert not api.llamar("densidad_actualizar", [os.path.join(DATOS, "BATCH.xlsx")])["ok"]       # sin hoja DENS
+    r = ok(api.llamar("densidad_actualizar", [maestro]))
+    assert r["antes"] == 0 and r["despues"] > 0
+    # solo el maestro (sin archivos de leyenda): los nombres salen de las leyendas internas
+    d = ok(api.llamar("densidad", ["Alteración", 2]))
+    assert not d["vacio"] and any("Potasica" in f[1] for f in d["tabla"]["filas"])
+    assert ok(api.llamar("leyendas", []))["sin_leyenda"] == {"alter": [], "lito": []}
+    # version nueva con otro nombre: reemplaza (la anterior queda en _quitados)
+    nueva = tmp_path / "densidad_nueva.xlsx"
+    shutil.copy(maestro, nueva)
+    r2 = ok(api.llamar("densidad_actualizar", [str(nueva)]))
+    assert r2["antes"] == r["despues"] and r2["despues"] == r["despues"] and r2["archivo"] == "densidad_nueva.xlsx"
+    pr = api._proyecto
+    assert [os.path.basename(f) for f in pr.archivos("Densidad")] == ["densidad_nueva.xlsx"]
+    assert any("_quitados" in a for a in [os.path.join(dp_, n) for dp_, _, ns in os.walk(pr.entradas("Densidad")) for n in ns])
+    # un codigo sin leyenda se avisa
+    ley = ok(api.llamar("leyendas", []))["leyendas"]
+    ley["alter"] = [f for f in ley["alter"] if f[0] != 2]
+    sl = ok(api.llamar("leyendas_guardar", [ley]))["sin_leyenda"]
+    assert sl["alter"] == [2]

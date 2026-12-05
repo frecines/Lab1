@@ -57,6 +57,7 @@ renombran a este orden al abrirlos.
 Pasos: Proyecto → Entradas → Parámetros → Datos → Ajustes → Resultados → LPD → Gráficos →
 Densidad → Round Robin → Exportar. Calcula duplicados (hipérbola), blancos, estándares
 (banderas ±2SD/±3SD/consecutivos), ratio de inserción, LD/LPD y densidad (±3SD iterativo).
+- **Densidad:** en *Entradas* se importa el Excel maestro (hoja DENS) y, cuando hay mediciones nuevas, **Actualizar densidad…** lo reemplaza (el anterior queda en `_quitados`). Las **leyendas** de alteración y litología vienen incluidas (`dd_leyendas.py`) y se editan por proyecto en la página *Densidad* (agregar filas, importar Excel/CSV, plantilla descargable, restablecer); se guardan en `02_Parametros/leyendas.json`.
 - **Archivos de laboratorio** en CSV, TXT, XLSX o XLS (también el batch). El **separador** se detecta
   solo o se fija en *Parámetros* (coma, punto y coma, tabulación, barra vertical u otro carácter); se
   aceptan números con coma decimal.

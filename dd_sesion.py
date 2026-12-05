@@ -16,6 +16,7 @@ import dd_calc as dc
 import dd_estado
 import dd_export as dx
 import dd_informe
+import dd_leyendas
 import dd_leyes as dl
 import dd_params as dp
 import dd_plots
@@ -30,8 +31,9 @@ ENTRADAS = {   # tipo -> (titulo, ayuda, extensiones, varios, paso, obligatorio)
               "varios archivos a la vez o una carpeta completa. Acepta CSV, TXT, Excel (XLSX, XLS); el separador se detecta "
               "solo o se indica en Parámetros. Las entregas de reanálisis, los resúmenes y los subjobs se guardan pero no se usan.",
               "tabla", True, 2, True),
-    "Densidad": ("Densidad y leyendas", "Opcional: el Excel maestro de densidad (hoja DENS) y las leyendas de alteración y "
-                 "litología. Se reconocen por el nombre de sus hojas.", "excel", True, 3, False),
+    "Densidad": ("Datos de densidad", "Opcional: el Excel maestro con las densidades medidas (hoja DENS). Para actualizarlo con "
+                 "nuevas mediciones usa «Actualizar densidad…»: reemplaza el anterior (queda guardado en _quitados). Las leyendas "
+                 "de alteración y litología ya vienen incluidas y se editan en la página Densidad.", "excel", False, 3, False),
     "RoundRobin": ("Round Robin", "Opcional: el Excel con los resultados interlaboratorio de los estándares (consenso por "
                    "estándar y elemento).", "excel", False, 4, False),
 }
@@ -72,7 +74,8 @@ class Diamantina:
                 "parametros_guardar", "datos", "ajuste_rapido", "quitar_ajustes", "bitacora",
                 "bitacora_guardar", "bitacora_importar", "bitacora_exportar", "resultados", "set_manual",
                 "set_control_externo", "grafico", "densidad", "rr", "rr_aplicar", "exportar",
-                "abrir_ruta_proyecto", "abrir_entradas", "lpd_datos", "lpd_guardar", "informe_datos", "informe", "conteo_entradas")
+                "abrir_ruta_proyecto", "abrir_entradas", "lpd_datos", "lpd_guardar", "informe_datos", "informe", "conteo_entradas", "densidad_actualizar", "leyendas", "leyendas_guardar", "leyendas_importar",
+                "leyendas_plantilla", "leyendas_restablecer")
 
     def __init__(self, proyecto, ajustes=None):
         self.estado_ = dd_estado.Estado(proyecto)
@@ -379,6 +382,63 @@ class Diamantina:
         self.e.recalcular()
         self._catalogos = {}
         return {"lpd": v, "mensaje": f"LPD de {elemento} = {v} guardado; resultados recalculados."}
+
+    def densidad_actualizar(self, ruta):
+        """Reemplaza el Excel maestro de densidad por una version nueva y recalcula."""
+        import dd_densidad as dd
+        if "DENS" not in dd.hojas(ruta):
+            raise ValueError("El Excel no tiene la hoja DENS (hoja de las densidades medidas).")
+        antes = len(self.e.densidad["usadas"]) if self.e.densidad else 0
+        pr = self.proyecto
+        viejos = []
+        for f in pr.archivos("Densidad"):
+            try:
+                if "DENS" in dd.hojas(f):
+                    viejos.append(f)
+            except Exception:  # noqa: BLE001 - archivo no legible: no se toca
+                continue
+        destino, accion = pr.importar("Densidad", ruta)
+        for f in viejos:
+            if os.path.abspath(f) != os.path.abspath(destino) and os.path.exists(f):
+                pr.quitar("Densidad", os.path.basename(f))
+        self.recargar()
+        despues = len(self.e.densidad["usadas"]) if self.e.densidad else 0
+        return {"antes": antes, "despues": despues, "archivo": os.path.basename(destino), "accion": accion,
+                "mensaje": f"Densidad actualizada ({os.path.basename(destino)}): {antes} → {despues} muestras usadas."}
+
+    # ------------------------------------------------------------------- leyendas
+    def leyendas(self):
+        """Leyendas vigentes (alteracion y litologia) y los codigos de la densidad que no tienen descripcion."""
+        actual = dd_leyendas.leer(self.proyecto)
+        sin = {"alter": [], "lito": []}
+        if self.e.densidad:
+            u = self.e.densidad["usadas"]
+            for clave, col in (("alter", "alter"), ("lito", "lito")):
+                if col in u:
+                    cods = pd.to_numeric(u[col], errors="coerce").dropna().astype(int).unique()
+                    sin[clave] = sorted(int(c) for c in cods if c not in set(actual[clave].codigo))
+        return wu.limpiar({"leyendas": dd_leyendas.a_listas(actual), "propias": dd_leyendas.propias(self.proyecto),
+                           "sin_leyenda": sin, "titulos": dd_leyendas.TITULOS})
+
+    def leyendas_guardar(self, datos):
+        dd_leyendas.guardar(self.proyecto, datos)
+        self.e.recargar_leyendas()
+        return self.leyendas()
+
+    def leyendas_restablecer(self):
+        dd_leyendas.restablecer(self.proyecto)
+        self.e.recargar_leyendas()
+        return self.leyendas()
+
+    def leyendas_importar(self, ruta, actuales):
+        """Lee un Excel/CSV de leyendas y lo combina con lo que hay en pantalla (sin guardar todavia)."""
+        nuevo = dd_leyendas.importar(ruta)
+        return wu.limpiar({"leyendas": dd_leyendas.combinar(actuales, nuevo),
+                           "leidos": {k: len(v) for k, v in nuevo.items()}})
+
+    def leyendas_plantilla(self, ruta):
+        dd_leyendas.plantilla(ruta)
+        return {"ruta": ruta}
 
     def densidad(self, grupo="Alteración", iteracion=2):
         est = self.e

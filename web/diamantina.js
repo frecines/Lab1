@@ -82,7 +82,13 @@ async function ddEntradas(cont) {
       h("span", { class: "badge " + (d.obligatorio ? "obl" : "") }, d.obligatorio ? "Obligatorio" : "Opcional"),
       d.archivos.length ? h("span", { class: "badge hecho" }, `✓ ${d.archivos.length} archivo${d.archivos.length > 1 ? "s" : ""}`) : null);
     anadir(cont, tarjeta(null, h("h2", null, titulo), h("p", { class: "nota" }, d.ayuda), lista, h("div", { class: "fila", style: { marginTop: "8px" } },
-      h("button", { class: d.archivos.length ? "" : "pri", "data-guia": "add-" + tipo, onclick: async () => agregar(await hacer("", () => api("dialogo_archivos", d.ext, d.varios))) }, d.varios ? "Agregar archivos…" : "Agregar archivo…"),
+      h("button", { class: d.archivos.length ? "" : "pri", "data-guia": "add-" + tipo, onclick: async () => {
+        const rutas = await hacer("", () => api("dialogo_archivos", d.ext, d.varios));
+        if (!rutas || !rutas.length) return;
+        if (tipo !== "Densidad") return agregar(rutas);
+        const x = await hacer("Actualizando la densidad…", () => llamar("densidad_actualizar", rutas[0]));
+        if (x) { aviso(x.mensaje, "ok", 9000); refrescar(); }
+      } }, tipo === "Densidad" ? (d.archivos.length ? "Actualizar densidad…" : "Importar densidad…") : d.varios ? "Agregar archivos…" : "Agregar archivo…"),
       tipo === "Leyes" ? h("button", { onclick: async () => {
         const c = await hacer("", () => api("dialogo_carpeta")); if (!c) return;
         const x = await hacer("Copiando…", () => llamar("agregar_carpeta_leyes", c)); if (x) { aviso(x.mensaje, "ok"); refrescar(); }
@@ -295,8 +301,58 @@ async function ddDensidad(cont) {
   anadir(cont, h("h1", null, "Densidad (SG)"), h("p", { class: "sub" }, r.info),
     h("div", { class: "fila" }, "Agrupar por", selectorDe(["Alteración", "Litología"], q.grupo, (v) => { q.grupo = v; refrescar(); }),
       "Depuración", selectorDe([[0, "Original"], [1, "1.ª iteración"], [2, "2.ª iteración (informe)"]], q.it, (v) => { q.it = +v; refrescar(); })));
-  if (r.vacio) return;
-  anadir(cont, h("div", { style: { textAlign: "center", marginBottom: "14px" } }, imagenInteractiva(r)), tabla(r.tabla, { clase: "alta" }));
+  if (!r.vacio) anadir(cont, h("div", { style: { textAlign: "center", marginBottom: "14px" } }, imagenInteractiva(r)), tabla(r.tabla, { clase: "alta" }));
+  await ddLeyendas(cont);
+}
+
+/* Leyendas de alteracion y litologia: internas, editables y con importacion por plantilla */
+async function ddLeyendas(cont) {
+  const L = await llamar("leyendas");
+  let datos = JSON.parse(JSON.stringify(L.leyendas)), tipo = "alter";
+  const caja = h("div"), aviso_sin = h("div");
+  const pintar = () => {
+    vaciar(caja); vaciar(aviso_sin);
+    const filas = datos[tipo];
+    const sin = L.sin_leyenda[tipo];
+    if (sin.length) anadir(aviso_sin, h("p", { class: "err", style: { margin: "0 0 8px" } }, `⚠ Códigos de la densidad sin descripción: ${sin.join(", ")}. Agrégalos abajo (Agregar fila) y guarda.`));
+    const tr = filas.map((f, i) => h("tr", null,
+      h("td", null, h("input", { class: "num", value: f[0], style: { width: "80px" }, onchange: (ev) => (f[0] = ev.target.value.trim()) })),
+      h("td", null, h("input", { value: f[1], style: { minWidth: "320px" }, onchange: (ev) => (f[1] = ev.target.value) })),
+      h("td", null, h("input", { value: f[2], style: { width: "110px" }, onchange: (ev) => (f[2] = ev.target.value) })),
+      h("td", null, h("button", { class: "chico", title: "Quitar esta fila", onclick: () => { filas.splice(i, 1); pintar(); } }, "✕"))));
+    anadir(caja, h("div", { class: "tabla", style: { maxHeight: "340px" } }, h("table", null,
+      h("thead", null, h("tr", null, ["Código", "Descripción", "Abreviatura", ""].map((c) => h("th", null, c)))), h("tbody", null, tr))));
+  };
+  const pestanas = h("div", { class: "tabs" }, Object.entries(L.titulos).map(([k, t]) => h("button", { class: k === tipo ? "sel" : "", onclick: (ev) => {
+    tipo = k; [...ev.target.parentNode.children].forEach((b) => b.classList.toggle("sel", b === ev.target)); pintar(); } }, t)));
+  const guardar = async () => {
+    const r = await hacer("Guardando…", () => llamar("leyendas_guardar", datos));
+    if (r) { aviso("Leyendas guardadas.", "ok"); refrescar(); }
+  };
+  const importar = async () => {
+    const rutas = await hacer("", () => api("dialogo_archivos", "tabla", false));
+    if (!rutas || !rutas.length) return;
+    const r = await hacer("Leyendo…", () => llamar("leyendas_importar", rutas[0], datos));
+    if (r) { datos = r.leyendas; pintar(); aviso(`Leídos: ${r.leidos.alter ?? 0} alteraciones y ${r.leidos.lito ?? 0} litologías (combinados con la lista). Revisa y presiona «Guardar leyendas».`, "", 9000); }
+  };
+  const plantilla = async () => {
+    const ruta = await hacer("", () => api("dialogo_guardar", "Plantilla_leyendas.xlsx", "excel"));
+    if (ruta) { const r = await hacer("", () => llamar("leyendas_plantilla", ruta)); if (r) { aviso("Plantilla guardada: " + r.ruta, "ok", 8000); abrirRuta(r.ruta); } }
+  };
+  const restablecer = async () => {
+    if (!await confirmar("Restablecer leyendas", "Se descartan las leyendas editadas de este proyecto y se vuelve a los valores internos. ¿Continuar?", "Restablecer")) return;
+    if (await hacer("", () => llamar("leyendas_restablecer"))) refrescar();
+  };
+  anadir(cont, tarjeta("Leyendas de alteración y litología",
+    h("p", { class: "nota" }, "Ya vienen incluidas en la aplicación (" + (L.propias ? "este proyecto tiene leyendas propias" : "valores internos") + "). Para agregar códigos nuevos, usa «Agregar fila» o importa un Excel/CSV con la plantilla; los códigos que ya existen se actualizan y los nuevos se agregan."),
+    aviso_sin, pestanas, caja,
+    h("div", { class: "fila", style: { marginTop: "10px", marginBottom: 0 } },
+      h("button", { onclick: () => { datos[tipo].push(["", "", ""]); pintar(); } }, "Agregar fila"),
+      h("button", { onclick: importar }, "Importar Excel / CSV…"),
+      h("button", { onclick: plantilla }, "Descargar plantilla…"),
+      h("button", { onclick: restablecer }, "Restablecer a los valores internos"),
+      h("span", { class: "espacio" }), h("button", { class: "pri", onclick: guardar }, "Guardar leyendas"))));
+  pintar();
 }
 
 /* ------------------------------------------------------------ round robin */

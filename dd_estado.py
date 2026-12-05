@@ -11,6 +11,7 @@ import os
 
 import dd_calc as dc
 import dd_densidad as dd
+import dd_leyendas
 import dd_leyes as dl
 import dd_params as dp
 import dd_roundrobin as rrm
@@ -94,7 +95,7 @@ class Estado:
                                f"{len(self.res.problemas_bitacora)} problemas (ver pagina Ajustes).")
 
     def _cargar_densidad(self):
-        pr, base, legendas = self.proyecto, None, {}
+        pr, base = self.proyecto, None
         for f in pr.archivos("Densidad"):
             if not f.lower().endswith(EXTENSIONES_EXCEL):
                 continue
@@ -105,23 +106,17 @@ class Estado:
                 continue
             if "DENS" in hojas:
                 base = f if base is None or os.path.getmtime(f) > os.path.getmtime(base) else base
-            if "alteraciones" in hojas:
-                legendas["alter"] = (f, "alteraciones", 1)
-            if "Litologico" in hojas:
-                legendas["lito"] = (f, "Litologico", 0)
         if base is None:
             return
         d = self.p["DENS"]
         usadas, todas, excluidas = dd.leer_densidad(base, d["proyecto"], d["corte"])
-        nombres = {}
-        for clave, (ruta, hoja, n) in legendas.items():
-            try:
-                ley = dd.leer_leyenda(ruta, hoja, n)
-                nombres[clave] = ley
-            except (ValueError, KeyError) as e:
-                self.avisos.append(f"Leyenda de {clave}: {e}")
         self.densidad = {"usadas": usadas, "base": todas, "excluidas": excluidas,
-                         "leyendas": nombres, "archivo": os.path.basename(base)}
+                         "leyendas": dd_leyendas.leer(pr), "archivo": os.path.basename(base)}
+
+    def recargar_leyendas(self):
+        """Vuelve a leer las leyendas del proyecto (tras editarlas) sin releer la densidad."""
+        if self.densidad:
+            self.densidad["leyendas"] = dd_leyendas.leer(self.proyecto)
 
     # --------------------------------------------------------------- densidad
     def dens_para(self, grupo_col="alter", iteracion=2):
@@ -173,7 +168,7 @@ class Estado:
         pr = self.proyecto
         filas = []
         for tipo, desc in (("Batch", "Batch de muestreo"), ("Leyes", "Leyes del laboratorio"),
-                           ("Densidad", "Densidad y leyendas"), ("RoundRobin", "Round Robin")):
+                           ("Densidad", "Densidad (Excel maestro)"), ("RoundRobin", "Round Robin")):
             n = len(pr.archivos(tipo))
             obligatorio = tipo in ("Batch", "Leyes")
             filas.append((tipo, desc, n, n > 0 or not obligatorio))
