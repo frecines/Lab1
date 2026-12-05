@@ -497,14 +497,15 @@ async function ddLPD(cont) {
     vaciar(sal);
     if (r.vacio) return anadir(sal, h("p", { class: "nota" }, "Cargue el batch y las leyes para calcular el LPD."));
     if (!desde.value && q.filtro !== "ninguno") { const [a, b] = r.rango[q.filtro]; desde.placeholder = a ?? ""; hasta.placeholder = b ?? ""; }
-    const inpLpd = h("input", { value: String(r.lpd), style: { width: "130px" } });
+    let grafico = null;
+    const inpLpd = h("input", { value: String(r.lpd), style: { width: "130px" }, oninput: () => grafico && grafico.poner(inpLpd.value) });
     const guardar = async () => {
       const x = await hacer("Guardando…", () => llamar("lpd_guardar", q.elem, inpLpd.value));
       if (x) { aviso(x.mensaje, "ok", 8000); calcular(); }
     };
     const cab = h("div", { class: "fila" }, h("b", null, `LPD — ${q.elem}`), h("span", { class: "nota" }, `LD = ${r.ld} ${r.unidad}`), h("span", { class: "espacio" }), h("span", { class: "nota" }, `N = ${r.n}`));
     const edit = h("div", { class: "fila" }, "LPD:", inpLpd, h("button", { class: "pri", onclick: guardar }, `Setear LPD para ${q.elem}`),
-      h("span", { class: "nota" }, "Rueda = zoom · arrastrar = mover · doble clic = poner el LPD en ese punto · «Restablecer vista»"));
+      h("span", { class: "nota" }, "Arrastre la línea roja (o escriba el valor) para mover el LPD; el valor se guarda recién al presionar «Setear LPD». Rueda = zoom · arrastrar el fondo = mover · doble clic = poner la línea en ese punto"));
     anadir(sal, cab, edit);
     if (q.tabla) {
       const t = { cols: ["DDH", "Tipo", "Cód. original", "Cód. duplicado", "Ley orig", "Ley dup", "Ley (prom)", "ER (%)"],
@@ -514,7 +515,7 @@ async function ddLPD(cont) {
     }
     const caja = h("div", { class: "crece", style: { position: "relative", minHeight: "240px", flex: "1 1 0" } });
     anadir(sal, caja);
-    graficoLPD(caja, r, (v) => { inpLpd.value = String(v); });
+    grafico = graficoLPD(caja, r, (v) => { inpLpd.value = String(v); });
   }
   calcular();
 }
@@ -527,7 +528,9 @@ function graficoLPD(caja, r, alElegir) {
   const P = r.puntos;
   const maxX = Math.max(r.lpd * 1.5, ...P.map((p) => p.ley), 1e-9), maxY = Math.max(...P.map((p) => p.er), 5);
   const inicial = () => ({ x0: -maxX * 0.02, x1: maxX * 1.05, y0: -maxY * 0.03, y1: maxY * 1.1 });
-  let vista = inicial(), tip = null, hover = -1, arrastre = null, W = 0, Hh = 0;
+  let vista = inicial(), tip = null, hover = -1, arrastre = null, W = 0, Hh = 0, moviendo = false, enLinea = false;
+  const cerca = (mx) => Math.abs(mx - sx(parseFloat(String(r.lpd)))) <= 8;
+  const ponerLpd = (v) => { if (!(v > 0)) return; r.lpd = +v.toPrecision(3); alElegir(r.lpd); dibujar(); };
   const M = { l: 62, r: 18, t: 14, b: 46 };
   const sx = (x) => M.l + ((x - vista.x0) / (vista.x1 - vista.x0)) * (W - M.l - M.r);
   const sy = (y) => Hh - M.b - ((y - vista.y0) / (vista.y1 - vista.y0)) * (Hh - M.t - M.b);
@@ -546,10 +549,14 @@ function graficoLPD(caja, r, alElegir) {
     c.save(); c.translate(15, (M.t + Hh - M.b) / 2); c.rotate(-Math.PI / 2); c.fillText("Error relativo (%)", 0, 0); c.restore();
     c.save(); c.beginPath(); c.rect(M.l, M.t, W - M.l - M.r, Hh - M.t - M.b); c.clip();
     const xl = sx(r.ld); c.strokeStyle = "#888"; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(xl, M.t); c.lineTo(xl, Hh - M.b); c.stroke(); c.setLineDash([]);
-    const xp = sx(parseFloat(String(r.lpd))); c.strokeStyle = "#E03131"; c.lineWidth = 2.5; c.beginPath(); c.moveTo(xp, M.t); c.lineTo(xp, Hh - M.b); c.stroke(); c.lineWidth = 1;
+    const xp = sx(parseFloat(String(r.lpd))); c.strokeStyle = "#E03131"; c.lineWidth = enLinea || moviendo ? 4 : 2.5; c.beginPath(); c.moveTo(xp, M.t); c.lineTo(xp, Hh - M.b); c.stroke(); c.lineWidth = 1;
+    c.fillStyle = "#E03131"; c.fillRect(xp - 5, M.t, 10, 22);                    // asa para arrastrar la linea
+    c.fillStyle = "#fff"; for (const dy of [6, 11, 16]) c.fillRect(xp - 3, M.t + dy, 6, 1.5);
     P.forEach((p, i) => { c.beginPath(); c.arc(sx(p.ley_o), sy(p.er), i === hover ? 6.5 : 4.5, 0, 7); c.fillStyle = i === hover ? "#FFD43B" : "#2F6FB0"; c.fill(); if (i === hover) { c.strokeStyle = "#111"; c.stroke(); } });
     c.restore();
     c.strokeStyle = css("--borde"); c.strokeRect(M.l, M.t, W - M.l - M.r, Hh - M.t - M.b);
+    { const xl2 = sx(parseFloat(String(r.lpd))), txt = `LPD ${r.lpd}`, ancho = c.measureText(txt).width + 14, bx = Math.min(Math.max(xl2 + 8, M.l), W - M.r - ancho);
+      c.fillStyle = "#E03131"; c.fillRect(bx, M.t + 26, ancho, 20); c.fillStyle = "#fff"; c.textAlign = "left"; c.fillText(txt, bx + 7, M.t + 40); }
     if (hover >= 0) {
       const p = P[hover], lin = [`DDH: ${p.ddh}`, `Orig: ${p.orig_cod}`, `Dup: ${p.dup_cod}`, `Ley orig: ${p.ley_o}`, `Ley dup: ${p.ley_d}`, `Ley: ${+p.ley.toPrecision(5)}`, `ER%: ${p.er.toFixed(2)}`];
       const ancho = 150, alto = lin.length * 17 + 12; let tx = sx(p.ley_o) + 12, ty = sy(p.er) - alto / 2;
@@ -561,19 +568,23 @@ function graficoLPD(caja, r, alElegir) {
   const pos = (ev) => { const b = cv.getBoundingClientRect(); return [ev.clientX - b.left, ev.clientY - b.top]; };
   cv.addEventListener("mousemove", (ev) => {
     const [mx, my] = pos(ev);
+    if (moviendo) { ponerLpd(ix(Math.min(Math.max(mx, M.l), W - M.r))); return; }
+    const cercaAhora = cerca(mx);
+    if (cercaAhora !== enLinea) { enLinea = cercaAhora; cv.style.cursor = enLinea ? "ew-resize" : "crosshair"; dibujar(); }
     if (arrastre) { const dx = ix(mx) - ix(arrastre[0]), dy = iy(my) - iy(arrastre[1]); vista = { x0: arrastre[2].x0 - dx, x1: arrastre[2].x1 - dx, y0: arrastre[2].y0 - dy, y1: arrastre[2].y1 - dy }; arrastre = [arrastre[0], arrastre[1], arrastre[2]]; return dibujar(); }
     let mejor = -1, dm = 144; P.forEach((p, i) => { const d = (sx(p.ley_o) - mx) ** 2 + (sy(p.er) - my) ** 2; if (d < dm) { dm = d; mejor = i; } });
     if (mejor !== hover) { hover = mejor; dibujar(); }
   });
-  cv.addEventListener("mousedown", (ev) => { const [mx, my] = pos(ev); arrastre = [mx, my, { ...vista }]; });
-  window.addEventListener("mouseup", () => { arrastre = null; });
+  cv.addEventListener("mousedown", (ev) => { const [mx, my] = pos(ev); if (cerca(mx)) { moviendo = true; return; } arrastre = [mx, my, { ...vista }]; });
+  window.addEventListener("mouseup", () => { arrastre = null; if (moviendo) { moviendo = false; dibujar(); } });
   cv.addEventListener("wheel", (ev) => {
     ev.preventDefault(); const [mx, my] = pos(ev), k = ev.deltaY < 0 ? 0.85 : 1 / 0.85, cx = ix(mx), cy = iy(my);
     vista = { x0: cx - (cx - vista.x0) * k, x1: cx + (vista.x1 - cx) * k, y0: cy - (cy - vista.y0) * k, y1: cy + (vista.y1 - cy) * k }; dibujar();
   }, { passive: false });
-  cv.addEventListener("dblclick", (ev) => { const [mx] = pos(ev); const v = +ix(mx).toPrecision(3); if (v > 0) { r.lpd = v; alElegir(v); dibujar(); } });
+  cv.addEventListener("dblclick", (ev) => { const [mx] = pos(ev); ponerLpd(ix(mx)); });
   new ResizeObserver(dibujar).observe(caja);
   setTimeout(dibujar, 0);
+  return { poner: (v) => { const x = parseFloat(String(v).replace(",", ".")); if (x > 0) { r.lpd = x; dibujar(); } } };
 }
 
 /* ------------------------------------------------------------ informe Word */
