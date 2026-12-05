@@ -317,7 +317,7 @@ const refrescar = () => irA(Modulo.actual);
 /* ------------------------------------------------------------ base de datos del proyecto */
 async function tarjetaBase() {
   const b = await llamar("info_base");
-  return tarjeta("Base de datos del proyecto (SQLite)",
+  return tarjeta("Base de datos del proyecto",
     h("p", { class: "nota" }, "Los archivos que se importan se guardan en esta base. Con solo este archivo se puede abrir el proyecto en otra PC («Abrir base de datos…» en la pantalla de proyectos). Varias personas pueden trabajar a la vez si la carpeta del proyecto está en una unidad compartida de red (evite carpetas sincronizadas como OneDrive)."),
     h("div", { style: { userSelect: "text", wordBreak: "break-all" } }, h("b", null, "Archivo: "), b.ruta),
     h("div", { class: "fila", style: { margin: "8px 0" } }, h("span", null, `Tamaño: ${b.mb} MB`), h("span", null, `Importaciones: ${b.importaciones}`),
