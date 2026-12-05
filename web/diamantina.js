@@ -35,7 +35,7 @@ function montarDiamantina(info) {
     paginas: [
       { nombre: "Proyecto", render: ddProyecto }, { nombre: "Entradas", render: ddEntradas },
       { nombre: "Parámetros", render: ddParametros }, { nombre: "Datos", render: ddDatos },
-      { nombre: "Ajustes", render: ddAjustes }, { nombre: "Resultados", render: ddResultados },
+      { nombre: "Ajustes", render: ddAjustes }, { nombre: "Resultados", render: ddResultados }, { nombre: "Consultas", render: ddConsultas },
       { nombre: "LPD", render: ddLPD }, { nombre: "Gráficos", render: ddGraficos }, { nombre: "Densidad", render: ddDensidad },
       { nombre: "Round Robin", render: ddRoundRobin }, { nombre: "Exportar", render: ddExportar }],
   });
@@ -165,7 +165,21 @@ function ddParametrosForm(cont, datos) {
     h("p", { class: "sub" }, "Valores iniciales del informe de setiembre 2026. Se guardan en el proyecto (Parametros/parametros.json) y cada cambio queda en el registro de actividad. Nota: el LPD de Cu y Mo del informe (0.003 y 0.001) difiere del guardado en Qorec (0.03 y 0.0025); confirme cuál corresponde."),
     h("div", { class: "fila" }, h("button", { class: "pri", onclick: guardarTodo }, "Guardar y recalcular"),
       h("button", { onclick: async () => { const d = await hacer("", () => llamar("parametros_defecto")); if (d) { ddParametrosForm(cont, d); err.textContent = ""; document.querySelector(".pagina .err").textContent = "Valores del informe cargados en el formulario; presione Guardar para aplicarlos."; } } }, "Restablecer valores del informe"),
-      h("button", { "data-guia": "param-importar", onclick: async () => { const r = await hacer("", () => api("dialogo_archivos", "json", false)); if (r && r.length) { const d = await hacer("", () => llamar("parametros_importar", r[0])); if (d) { ddParametrosForm(cont, d); document.querySelector(".pagina .err").textContent = "Parámetros cargados en el formulario; presione Guardar para aplicarlos."; } } } }, "Importar parámetros…")),
+      h("button", { "data-guia": "param-importar", onclick: async () => { const r = await hacer("", () => api("dialogo_archivos", "json", false)); if (r && r.length) { const d = await hacer("", () => llamar("parametros_importar", r[0])); if (d) { ddParametrosForm(cont, d); document.querySelector(".pagina .err").textContent = "Parámetros cargados en el formulario; presione Guardar para aplicarlos."; } } } }, "Importar parámetros…"),
+      h("button", { title: "Un solo Excel con parámetros, estándares y leyendas: descárguelo, edítelo e impórtelo", onclick: async () => {
+        const r = await hacer("", () => api("dialogo_guardar", "Configuracion_QAQC.xlsx", "excel"));
+        if (r) { await hacer("Creando el libro…", () => llamar("config_exportar", r)); aviso("Libro de configuración creado: " + r, "ok", 8000); }
+      } }, "Descargar libro de configuración…"),
+      h("button", { class: "pri", onclick: async () => {
+        const r = await hacer("", () => api("dialogo_archivos", "excel", false));
+        if (!r || !r.length) return;
+        const v = await hacer("Leyendo el libro…", () => llamar("config_vista", r[0]));
+        if (!v) return;
+        const txt = v.cambios.length ? v.cambios.slice(0, 25).map((c) => `• ${c[0]}: ${c[1]} → ${c[2]}`).join("\n") + (v.cambios.length > 25 ? `\n… y ${v.cambios.length - 25} más` : "") : "(sin cambios respecto a lo guardado)";
+        if (!await confirmar("Importar libro de configuración", `Hojas leídas: ${v.hojas.join(", ")}.\nSe aplicarán ${v.cambios.length} cambios:\n\n${txt}\n\nSe recalculará todo. ¿Continuar?`, "Aplicar")) return;
+        const x = await hacer("Aplicando y recalculando…", () => llamar("config_aplicar", r[0]));
+        if (x) { aviso(`Configuración aplicada (${x.hojas.join(", ")}).`, "ok", 8000); refrescar(); }
+      } }, "Importar libro de configuración…")),
     err,
     h("div", { class: "cols dos" }, tarjeta("Límites de detección (%, Ag en g/t)", g_lim), tarjeta("Duplicados (método hiperbólico)", g_dup, h("p", { class: "nota" }, "m = (2+e)/(2−e);  b = LPD × F;  f(x) = √(m²x² + b²)"))),
     h("div", { class: "cols dos" }, tarjeta("Estándares: mejor valor (BV)", g_bv), tarjeta("Blancos y valores fuera de rango", g_bl)),
@@ -374,20 +388,62 @@ async function ddRoundRobin(cont) {
     tarjeta("Resumen por laboratorio", tabla(r.laboratorios, { clase: "alta" })));
 }
 
+/* ------------------------------------------------------------ consultas hechas */
+async function ddConsultas(cont) {
+  const lista = await llamar("consultas");
+  const q = DD.cons = DD.cons || { clave: lista[0].clave, elem: "Todos", ver: true, limitar: false };
+  const info = lista.find((c) => c.clave === q.clave) || lista[0];
+  let B = null;
+  try { B = await llamar("informe_batches"); } catch (e) { B = null; }
+  const selB = B && B.batches.length ? ddSelectorBatches(B, "Marque los batches de la consulta (solo se usan si activa «Limitar a los batches marcados»).") : null;
+  const limitar = h("input", { type: "checkbox", checked: q.limitar, onchange: () => { q.limitar = limitar.checked; } });
+  const salida = h("div");
+  const args = () => [q.clave, q.elem, q.limitar && selB ? [...selB.elegidos].sort((a, b) => a - b) : null, q.ver];
+  const ejecutar = async () => {
+    if (q.limitar && selB && !selB.elegidos.size) return aviso("Marque al menos un batch o desactive el límite.", "error");
+    const r = await hacer("Consultando…", () => llamar("consulta", ...args()));
+    if (!r) return;
+    vaciar(salida);
+    anadir(salida, h("p", { class: "sub" }, `${r.titulo}: ${r.filas.toLocaleString("es-PE")} filas` + (r.filas > 500 ? " (se muestran las primeras 500; exporte a Excel para verlas todas)" : "")),
+      r.filas ? tabla(r.tabla, { clase: "alta" }) : h("p", { class: "nota" }, "Ninguna fila cumple esta consulta con la selección actual."));
+  };
+  anadir(cont, h("h1", null, "Consultas"), h("p", { class: "sub" }, "Listas hechas sobre los resultados del proyecto: elija una, ajuste el elemento o los batches y expórtela a Excel."),
+    h("div", { class: "fila" }, "Consulta", selectorDe(lista.map((c) => [c.clave, c.titulo]), q.clave, (v) => { q.clave = v; refrescar(); }),
+      "Elemento", selectorDe(["Todos", ...DD_ELEM], q.elem, (v) => { q.elem = v; }, { disabled: !info.elemento }),
+      "Versión", selectorDe([[1, "Con cambios"], [0, "Original"]], q.ver ? 1 : 0, (v) => { q.ver = v === "1"; }),
+      h("button", { class: "pri", onclick: ejecutar }, "Consultar"),
+      h("button", { onclick: async () => {
+        const ruta = await hacer("", () => api("dialogo_guardar", `Consulta_${q.clave}.xlsx`, "excel"));
+        if (!ruta) return;
+        const [c, e, b, v] = args();
+        const r = await hacer("Exportando…", () => llamar("consulta_exportar", c, ruta, e, b, v));
+        if (r) aviso(`Exportado (${r.filas} filas): ${r.ruta}`, "ok", 8000);
+      } }, "Exportar a Excel…")),
+    h("p", { class: "nota" }, info.descripcion),
+    selB ? h("details", { style: { margin: "6px 0 10px" } }, h("summary", null, h("label", null, limitar, " Limitar a los batches marcados")), selB.el) : null,
+    salida);
+  if (selB) ejecutar();
+}
+
 /* ------------------------------------------------------------ exportar */
 async function ddExportar(cont) {
   const cats = ["Duplicados", "Blancos", "Estándares", "LPD", "Round Robin", "Densidad"], marcas = {};
   const excel = h("input", { type: "checkbox", checked: true });
   const ver = selectorDe(["Con cambios", "Original (sin cambios)", "Ambas versiones"], "Con cambios", () => {});
   const lista = h("div", { class: "lista", style: { maxHeight: "260px" } });
+  let B = null;
+  try { B = await llamar("informe_batches"); } catch (e) { B = null; }
+  const selB = B && B.batches.length ? ddSelectorBatches(B, "Marque los batches que van en la exportación (Excel y PNG): tablas, gráficos y datos se calculan solo con ellos. Es la misma selección del informe Word; los parámetros guardados no cambian.") : null;
   anadir(cont, h("h1", null, "Exportar"), h("p", { class: "sub" }, "Destino: " + DD.info.resultados),
+    selB ? tarjeta("Batches a exportar", selB.el) : null,
     tarjeta("Qué exportar", h("p", null, h("label", null, excel, " Libro de Excel con todas las tablas (T1–T7, sin ajustes, ajustes, parámetros, Round Robin, datos)")),
       cats.map((c) => h("p", { style: { margin: "4px 0" } }, h("label", null, (marcas[c] = h("input", { type: "checkbox", checked: ["Duplicados", "Blancos", "Estándares"].includes(c) })), " Gráficos PNG: " + c))),
       h("div", { class: "fila", style: { marginTop: "10px" } }, "Versión de los gráficos", ver)),
     tarjeta("Informe Word (REPORTE QA/QC)", h("p", { class: "nota" }, "Genera el informe con el formato del modelo: resumen, tablas 1 a 7, textos con las cifras calculadas, gráficos, densidad, conclusiones y Anexo 1. Los comentarios que no se pueden deducir de los datos se escriben en el formulario."),
       h("button", { class: "pri", onclick: ddInforme }, "Generar informe Word…")),
     h("div", { class: "fila" }, h("button", { class: "pri", onclick: async () => {
-      const r = await hacer("Exportando (puede tardar unos minutos con muchos gráficos)…", () => llamar("exportar", excel.checked, cats.filter((c) => marcas[c].checked), ver.value));
+      if (selB && !selB.elegidos.size) return aviso("Seleccione al menos un batch para exportar.", "error");
+      const r = await hacer("Exportando (puede tardar unos minutos con muchos gráficos)…", () => llamar("exportar", excel.checked, cats.filter((c) => marcas[c].checked), ver.value, selB ? [...selB.elegidos].sort((p, q) => p - q) : null));
       if (!r) return;
       anadir(vaciar(lista), r.archivos.map((a) => h("div", { class: "it" }, a)));
       aviso(`Exportado: ${r.archivos.length} archivos en ${r.carpeta}`, "ok", 9000);
@@ -498,11 +554,8 @@ function graficoLPD(caja, r, alElegir) {
 }
 
 /* ------------------------------------------------------------ informe Word */
-async function ddInforme() {
-  const d = await hacer("", () => llamar("informe_datos"));
-  if (!d) return;
-  const B = await hacer("", () => llamar("informe_batches"));
-  if (!B) return;
+/* Selector de batches (informe, Excel y PNG usan la misma seleccion). B = respuesta de informe_batches. */
+function ddSelectorBatches(B, ayuda) {
   const elegidos = new Set(B.batches.filter((x) => x.en_alcance && x.con_resultados > 0).map((x) => x.batch));
   const resumenSel = h("div", { class: "nota", style: { margin: "6px 0" } });
   const checks = {};
@@ -518,6 +571,20 @@ async function ddInforme() {
       h("td", null, (checks[x.batch] = h("input", { type: "checkbox", checked: elegidos.has(x.batch), disabled: !x.con_resultados, onchange: (ev) => { ev.target.checked ? elegidos.add(x.batch) : elegidos.delete(x.batch); actualizarSel(); } }))),
       h("td", null, x.batch), h("td", null, x.sondaje), h("td", { class: "n" }, x.muestras), h("td", { class: "n" }, x.con_resultados))))));
   actualizarSel();
+  const el = h("div", null, ayuda ? h("p", { class: "nota" }, ayuda) : null,
+    h("div", { class: "fila" }, h("button", { class: "chico", onclick: () => poner((x) => x.con_resultados > 0) }, "Todos"), h("button", { class: "chico", onclick: () => poner(() => false) }, "Ninguno"),
+      h("button", { class: "chico", onclick: () => poner((x) => x.en_alcance && x.con_resultados > 0) }, "Alcance de Parámetros"), h("span", { class: "espacio" }), "Rango:", desde, "al", hasta,
+      h("button", { class: "chico", onclick: () => { const a = +desde.value, z = +hasta.value; if (a && z) poner((x) => x.con_resultados > 0 && x.batch >= a && x.batch <= z); } }, "Aplicar")),
+    tablaB, resumenSel);
+  return { el, elegidos };
+}
+
+async function ddInforme() {
+  const d = await hacer("", () => llamar("informe_datos"));
+  if (!d) return;
+  const B = await hacer("", () => llamar("informe_batches"));
+  if (!B) return;
+  const selB = ddSelectorBatches(B), elegidos = selB.elegidos;
   const f = {};
   const txt = (k, etiqueta, ayuda) => [h("label", null, etiqueta), h("div", null, (f[k] = h("input", { value: d[k] ?? "", style: { width: "100%" } })), ayuda ? h("div", { class: "nota" }, ayuda) : null)];
   const area = (k, etiqueta, ayuda) => [h("label", { style: { alignSelf: "start", paddingTop: "6px" } }, etiqueta), h("div", null, (f[k] = h("textarea", { rows: 3, style: { width: "100%" } }, d[k] ?? "")), ayuda ? h("div", { class: "nota" }, ayuda) : null)];
@@ -526,10 +593,7 @@ async function ddInforme() {
     h("p", { class: "nota" }, "Evaluación: " + d.resumen + ". Lo que deje vacío aparecerá en el Word como texto amarillo entre corchetes [ ] (lo que debe completar o revisar el geólogo QAQC: comentarios y conclusiones). Las fechas pueden escribirse como 02/10/2026."),
     h("h2", null, "Batches del informe"),
     h("p", { class: "nota" }, "El informe se hace por cantidad de batches: marque los que van en este informe (por defecto, los del alcance de Parámetros). Las tablas, textos y gráficos se calculan solo con ellos; los parámetros guardados no cambian."),
-    h("div", { class: "fila" }, h("button", { class: "chico", onclick: () => poner((x) => x.con_resultados > 0) }, "Todos"), h("button", { class: "chico", onclick: () => poner(() => false) }, "Ninguno"),
-      h("button", { class: "chico", onclick: () => poner((x) => x.en_alcance && x.con_resultados > 0) }, "Alcance de Parámetros"), h("span", { class: "espacio" }), "Rango:", desde, "al", hasta,
-      h("button", { class: "chico", onclick: () => { const a = +desde.value, z = +hasta.value; if (a && z) poner((x) => x.con_resultados > 0 && x.batch >= a && x.batch <= z); } }, "Aplicar")),
-    tablaB, resumenSel,
+    selB.el,
     h("h2", { style: { marginTop: "14px" } }, "Memo"), h("div", { class: "form" }, txt("para", "Para:"), txt("de", "De:"), txt("fecha", "Fecha del memo:"), txt("asunto", "Asunto:"), txt("mes", "Mes del informe:"), txt("anio", "Año:")),
     h("h2", { style: { marginTop: "14px" } }, "Resumen (envíos y recepción)"), h("div", { class: "form" },
       txt("laboratorio", "Laboratorio:"), txt("fecha_inicio_envios", "Envíos desde:"), txt("fecha_cierre", "Fecha de cierre:"), txt("muestras_enviadas", "Muestras enviadas:"),

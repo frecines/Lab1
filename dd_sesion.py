@@ -13,6 +13,8 @@ from datetime import datetime
 import pandas as pd
 
 import dd_calc as dc
+import dd_configuracion
+import dd_consultas
 import dd_estado
 import dd_export as dx
 import dd_informe
@@ -81,7 +83,8 @@ class Diamantina:
                 "bitacora_guardar", "bitacora_importar", "bitacora_exportar", "resultados", "set_manual",
                 "set_control_externo", "grafico", "densidad", "rr", "rr_aplicar", "exportar",
                 "abrir_ruta_proyecto", "abrir_entradas", "lpd_datos", "lpd_guardar", "informe_datos", "informe", "conteo_entradas", "informe_batches", "densidad_actualizar", "leyendas", "leyendas_guardar", "leyendas_importar",
-                "leyendas_plantilla", "leyendas_restablecer", "info_base")
+                "leyendas_plantilla", "leyendas_restablecer", "info_base", "config_exportar", "config_vista", "config_aplicar",
+                "consultas", "consulta", "consulta_exportar")
 
     def __init__(self, proyecto, ajustes=None):
         self.estado_ = dd_estado.Estado(proyecto)
@@ -169,6 +172,56 @@ class Diamantina:
 
     def parametros_importar(self, ruta):
         return wu.limpiar({"p": dp.leer(ruta), "meta": self._meta_parametros()})
+
+    # ------------------------------------------------- libro de configuracion (Excel)
+    def config_exportar(self, ruta):
+        """Libro con parametros, estandares y leyendas vigentes (sirve de plantilla para editar e importar)."""
+        dd_configuracion.exportar(ruta, self.e.p, dd_leyendas.leer(self.proyecto))
+        return {"ruta": ruta}
+
+    def config_vista(self, ruta):
+        """Que cambiaria al importar el libro (sin aplicar nada todavia)."""
+        c = dd_configuracion.leer(ruta, self.e.p)
+        cambios = [[k, str(a), str(b)] for k, a, b in dp.diferencias(self.e.p, c["p"])]
+        if c["leyendas"] is not None:
+            cambios += [[k, str(a), str(b)] for k, a, b in
+                        dd_configuracion.diferencias_leyendas(dd_leyendas.leer(self.proyecto), c["leyendas"])]
+        return wu.limpiar({"hojas": c["hojas"], "cambios": cambios})
+
+    def config_aplicar(self, ruta):
+        c = dd_configuracion.leer(ruta, self.e.p)
+        n = len(self.e.guardar_parametros(c["p"]))
+        if c["leyendas"] is not None:
+            dd_leyendas.guardar(self.proyecto, dd_leyendas.a_listas(c["leyendas"]))
+            self.e.espejar_config()
+            self.e.recargar_leyendas()
+        self.proyecto.registrar("Configuración importada", f"libro {os.path.basename(ruta)}: hojas {', '.join(c['hojas'])}")
+        if n:
+            self.recargar()
+        return {"hojas": c["hojas"], "cambios": n}
+
+    # ------------------------------------------------------- consultas hechas
+    def consultas(self):
+        return [{"clave": k, "titulo": v[0], "descripcion": v[1], "elemento": v[2]} for k, v in dd_consultas.CONSULTAS.items()]
+
+    def _consulta_df(self, clave, elemento, batches, con_cambios):
+        est = self.e
+        if est.res is None:
+            raise ValueError("Cargue el batch y las leyes primero.")
+        if batches is not None:
+            est, _ = self._estado_para_batches(batches)
+        return dd_consultas.ejecutar(clave, est.res.datos(bool(con_cambios)), est.p, elemento)
+
+    def consulta(self, clave, elemento="Todos", batches=None, con_cambios=True):
+        df = self._consulta_df(clave, elemento, batches, con_cambios)
+        return wu.limpiar({"titulo": dd_consultas.CONSULTAS[clave][0], "filas": len(df),
+                           "tabla": wu.a_tabla(df, 3, semaforo=False, max_filas=500)})
+
+    def consulta_exportar(self, clave, ruta, elemento="Todos", batches=None, con_cambios=True):
+        df = self._consulta_df(clave, elemento, batches, con_cambios)
+        df.to_excel(ruta, index=False, sheet_name=dd_consultas.CONSULTAS[clave][0][:31])
+        self.proyecto.registrar("Consulta exportada", f"{dd_consultas.CONSULTAS[clave][0]} ({len(df)} filas)")
+        return {"ruta": ruta, "filas": len(df)}
 
     def _formulario(self, f):
         """El formulario de la web (todo texto) -> dict de parametros validado."""
@@ -623,23 +676,26 @@ class Diamantina:
         return {"ruta": ruta}
 
     # ------------------------------------------------------------------ exportar
-    def exportar(self, excel=True, categorias=(), version="Con cambios"):
+    def exportar(self, excel=True, categorias=(), version="Con cambios", batches=None):
         est = self.e
         if est.res is None:
             raise ValueError("Cargue el batch y las leyes primero.")
+        sel = None
+        if batches is not None:                 # la misma seleccion de batches que el informe Word
+            est, sel = self._estado_para_batches(batches)
         resultados = self.proyecto.resultados
         todas = [(True, "ConCambios"), (False, "Original")]
         versiones = {"Con cambios": todas[:1], "Original (sin cambios)": todas[1:]}.get(version, todas)
         res, rr = est.res, est.rr
         dens = est.dens_para("alter", 2) if "Densidad" in categorias else None
-        sello = pd.Timestamp.now().strftime("%Y%m%d_%H%M")
+        sello = pd.Timestamp.now().strftime("%Y%m%d_%H%M") + ("_" + dd_informe.etiqueta_batches(sel) if sel else "")
         hecho = []
         if excel:
             hojas = dx.hojas_excel(res, est.dens_para("alter", 2), rr, dict(est.manual))
             hecho.append(dx.exportar_excel(hojas, os.path.join(resultados, f"Resultados_QAQC_{sello}.xlsx")))
         for con, sufijo in versiones:
             graficos = [g for g in dx.catalogo(res, con, rr, dens) if g.categoria in categorias]
-            hecho += dx.exportar_pngs(graficos, os.path.join(resultados, "Graficos", sufijo), 200)
+            hecho += dx.exportar_pngs(graficos, os.path.join(resultados, "Graficos", sufijo + ("_" + dd_informe.etiqueta_batches(sel) if sel else "")), 200)
         self.proyecto.registrar("Exportacion", f"{len(hecho)} archivos en Resultados")
         return {"archivos": [os.path.relpath(a, self.proyecto.ruta) for a in hecho],
                 "carpeta": resultados}

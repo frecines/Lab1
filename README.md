@@ -358,3 +358,9 @@ de la versión original; poner `None` para desactivarlo.
 - Al generar un informe se puede elegir **gráficos clásicos** (estilo anterior).
 - Gráficos adicionales (marcados con ★, solo en la aplicación, no van al informe): diamantina — resumen del periodo, sesgo de estándares, matrices de precisión y contaminación, error por batch, CUSUM y Levey-Jennings; mina — Bland-Altman del control externo y sesgo de estándares.
 - En el informe de diamantina, lo que debe completar el geólogo QAQC (comentarios, conclusiones, campos vacíos) sale como texto amarillo entre corchetes `[ ]`.
+
+## Configuración en un solo libro, consultas y exportación por batches (diamantina)
+
+- **Parámetros → Descargar / Importar libro de configuración**: un Excel con las hojas Parametros, Estandares y Leyendas (`dd_configuracion.py`). Se edita la columna amarilla y se importa; antes de aplicar se muestran los cambios y se valida todo. Si el libro trae solo algunas hojas, lo demás no cambia.
+- **Consultas**: listas hechas (blancos fallidos, duplicados con error, estándares fuera de límite, resumen y tasa de error por batch, controles por sondaje, leyes altas) con filtro de elemento, versión y batches, y exportación a Excel (`dd_consultas.py`).
+- **Exportar**: Excel y PNG usan la misma selección de batches que el informe Word.
