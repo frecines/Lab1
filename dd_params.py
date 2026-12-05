@@ -13,8 +13,14 @@ import copy
 import json
 import os
 
-ELEM = ["Cu", "Ag", "Mo", "As", "Zn"]
-UNIDAD = {"Cu": "%", "Ag": "g/t", "Mo": "%", "As": "%", "Zn": "%"}
+# Elementos base (los del informe modelo). Se pueden agregar otros en el parametro ELEMENTOS del proyecto;
+# `ELEM`, `UNIDAD` y `DIVISOR` son los del proyecto abierto (se actualizan con `activar`, siempre en el mismo objeto).
+ELEM_BASE = ["Cu", "Ag", "Mo", "As", "Zn"]
+UNIDAD_BASE = {"Cu": "%", "Ag": "g/t", "Mo": "%", "As": "%", "Zn": "%"}
+DIVISOR_BASE = {"Cu": 1e4, "Mo": 1e4, "As": 1e4, "Zn": 1e4, "Ag": 1.0}      # Round Robin: ppm -> unidad del informe
+ELEM = list(ELEM_BASE)
+UNIDAD = dict(UNIDAD_BASE)
+DIVISOR = dict(DIVISOR_BASE)
 
 # Tipos de muestra (canonicos). El texto que usa cada mina en la columna QC del
 # batch se define en TIPOS (canonico -> texto del batch).
@@ -46,6 +52,9 @@ PREDETERMINADOS = {
     "BV2SD": {T_SB: {"Cu": 98, "Ag": 0.25, "Mo": 3.2, "As": 4, "Zn": 12},
               T_SM: {"Cu": 159, "Ag": 0.44, "Mo": 5, "As": 12, "Zn": 34},
               T_SA: {"Cu": 247, "Ag": 0.88, "Mo": 6, "As": 18, "Zn": 84}},
+    # Elementos adicionales a los cinco base: [{"nombre": "Au", "unidad": "g/t", "divisor": 1, "metodo": "", "metodo_sobre": ""}]
+    # (metodo / metodo_sobre vacios = los generales de abajo). Los valores LD, MAX, LPD y BV de cada uno van en sus tablas.
+    "ELEMENTOS": [],
     "control_externo": 202,           # dato manual del informe
     "batch_desde": 1, "batch_hasta": 9999,
     # Lectura del batch: columna del archivo para cada campo
@@ -82,9 +91,46 @@ def _mezclar(base, nuevo):
     return salida
 
 
+def _extra(x):
+    """Un elemento adicional con todos sus campos."""
+    unidad = str(x.get("unidad", "") or "%").strip()
+    div = x.get("divisor")
+    div = float(div) if div not in (None, "") else (1e4 if unidad == "%" else 1.0)
+    return {"nombre": str(x.get("nombre", "")).strip(), "unidad": unidad, "divisor": div,
+            "metodo": str(x.get("metodo", "") or "").strip(), "metodo_sobre": str(x.get("metodo_sobre", "") or "").strip()}
+
+
+def elementos(p):
+    """Lista de elementos del proyecto: los base y luego los adicionales."""
+    return ELEM_BASE + [x["nombre"] for x in (p or {}).get("ELEMENTOS", [])]
+
+
+def unidad_de(p, e):
+    return UNIDAD_BASE.get(e) or next((x["unidad"] for x in p.get("ELEMENTOS", []) if x["nombre"] == e), "%")
+
+
+def metodos(p, e):
+    """(metodo, metodo de sobrelimite) de un elemento: el propio o el general."""
+    x = next((x for x in p.get("ELEMENTOS", []) if x["nombre"] == e), None)
+    return ((x or {}).get("metodo") or p["METODO"], (x or {}).get("metodo_sobre") or p["METODO_SOBRELIMITE"])
+
+
+def activar(p):
+    """Deja ELEM / UNIDAD / DIVISOR con los elementos del proyecto abierto (se llama al cargar o guardar parametros)."""
+    ELEM[:] = elementos(p)
+    UNIDAD.clear()
+    UNIDAD.update(UNIDAD_BASE)
+    DIVISOR.clear()
+    DIVISOR.update(DIVISOR_BASE)
+    for x in p.get("ELEMENTOS", []):
+        UNIDAD[x["nombre"]] = x["unidad"]
+        DIVISOR[x["nombre"]] = x["divisor"]
+
+
 def normalizar(p):
     """Devuelve los parametros listos para el calculo (DUP como tuplas)."""
     p = _mezclar(PREDETERMINADOS, p)
+    p["ELEMENTOS"] = [_extra(x) for x in (p.get("ELEMENTOS") or [])]
     p["DUP"] = {k: (float(v[0]), float(v[1])) for k, v in p["DUP"].items()}
     p["batch_desde"], p["batch_hasta"] = int(p["batch_desde"]), int(p["batch_hasta"])
     p["control_externo"] = int(p["control_externo"])
@@ -93,6 +139,17 @@ def normalizar(p):
 
 def validar(p):
     """Lanza ErrorParametros con un mensaje claro si hay valores invalidos."""
+    vistos = set(ELEM_BASE)
+    for x in p.get("ELEMENTOS", []):
+        n = x["nombre"]
+        if not n or not n.replace("_", "").isalnum() or n[0].isdigit():
+            raise ErrorParametros(f"Nombre de elemento no válido: «{n}» (use letras y números, por ejemplo Au, Fe, S).")
+        if n.lower() in {v.lower() for v in vistos}:
+            raise ErrorParametros(f"El elemento {n} está repetido o ya es uno de los base ({', '.join(ELEM_BASE)}).")
+        if not x["divisor"] > 0:
+            raise ErrorParametros(f"El divisor de {n} para Round Robin debe ser mayor que 0.")
+        vistos.add(n)
+    ELEM = elementos(p)
     for clave in ("LD", "MAX", "LPD"):
         for e in ELEM:
             v = p[clave].get(e)
@@ -137,7 +194,7 @@ def guardar(ruta, p):
     p = validar(normalizar(p))
     datos = copy.deepcopy(p)
     datos["DUP"] = {k: list(v) for k, v in datos["DUP"].items()}
-    datos["_nota"] = ("Unidades: % para Cu, Mo, As, Zn; g/t para Ag. Valores iniciales del "
+    datos["_nota"] = ("Unidades: % para Cu, Mo, As, Zn; g/t para Ag (los elementos adicionales llevan su unidad en ELEMENTOS). Valores iniciales del "
                       "informe de setiembre 2026. Editar desde la aplicacion.")
     os.makedirs(os.path.dirname(ruta), exist_ok=True)
     temporal = ruta + ".tmp"

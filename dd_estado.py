@@ -152,6 +152,7 @@ class Estado:
             self.p = dp.normalizar({})
             self.avisos.append(f"Parametros del proyecto invalidos ({e}); se usan los valores del informe. "
                                "Corrijalos en la pagina Parametros.")
+        dp.activar(self.p)                       # elementos del proyecto (base + adicionales)
         self.manual = pr.leer_json("manual.json", {})
         self.bit = dc.leer_bitacora(pr.ruta_bitacora) if os.path.exists(pr.ruta_bitacora) \
             else dc.bitacora_vacia()
@@ -240,6 +241,7 @@ class Estado:
             self.proyecto.registrar("Parametros guardados", "; ".join(
                 f"{k}: {a} -> {b}" for k, a, b in cambios[:12]) + (" ..." if len(cambios) > 12 else ""))
         self.p = nuevo
+        dp.activar(nuevo)
         self.espejar_config()
         return cambios
 

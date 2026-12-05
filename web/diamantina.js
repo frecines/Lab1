@@ -5,10 +5,12 @@ const DD_CATS = { Duplicados: ["Duplicado de Campo", "Duplicado Grueso (Rechazo)
   "★ Resumen del periodo": [], "★ Sesgo de estándares": [], "★ Matriz de precisión": [], "★ Matriz de contaminación": [],
   "★ Error por batch": ["Duplicado de Campo", "Duplicado Grueso (Rechazo)", "Duplicado de Pulpa"],
   "★ CUSUM del estándar": ["STD Bajo", "STD Medio", "STD Alto"], "★ Levey-Jennings (z)": ["STD Bajo", "STD Medio", "STD Alto"] };
-const DD_ELEM = ["Cu", "Ag", "Mo", "As", "Zn"];
+let DD_ELEM = ["Cu", "Ag", "Mo", "As", "Zn"];       // elementos del proyecto abierto (base + adicionales)
+async function ddActualizarElementos() { try { DD_ELEM = (await llamar("elementos")).map((x) => x.nombre); } catch (e) { /* sin proyecto */ } }
 
 async function iniciarDiamantina(info) {
   DD.info = info;
+  await ddActualizarElementos();
   await montarDiamantina(info);
   try {                                   // recorrido inicial: solo si el proyecto aun no tiene datos
     const visto = await api("tour_visto", "diamantina"), e = await llamar("estado");
@@ -120,7 +122,7 @@ function ddParametrosForm(cont, datos) {
   const g_dup = rejilla(["Error e (%)", "Factor F"], meta.dup, (t, j) => { f.DUP[t] = f.DUP[t] || []; return (f.DUP[t][j] = inp(p.DUP[t][j])); });
   const g_bv = rejilla(E, meta.std, (t, j, e) => { f.BV[t] = f.BV[t] || {}; return (f.BV[t][e] = inp(p.BV[t][e])); });
   f.BV2SD = {};
-  const g_2sd = rejilla(E, meta.std, (t, j, e) => { f.BV2SD[t] = f.BV2SD[t] || {}; return (f.BV2SD[t][e] = inp(p.BV2SD[t][e])); });
+  const g_2sd = rejilla(meta.base, meta.std, (t, j, e) => { f.BV2SD[t] = f.BV2SD[t] || {}; return (f.BV2SD[t][e] = inp(p.BV2SD[t][e])); });
   const g_bl = h("div", { class: "form" }, meta.blanco.map(([t, n]) => campo(`Factor ${n} (× LPD)`, (f.FC_BLANCO[t] = inp(p.FC_BLANCO[t])))),
     campo("'<x' → factor × LD", (f.FACTOR_MIN = inp(p.FACTOR_MIN))), campo("'>x' → factor × máximo", (f.FACTOR_MAX = inp(p.FACTOR_MAX))));
   f.DENS = { proyecto: inp(p.DENS.proyecto), corte: h("input", { type: "date", value: p.DENS.corte }) };
@@ -136,14 +138,35 @@ function ddParametrosForm(cont, datos) {
   const g_cols = h("div", { class: "form" }, meta.columnas.map(([k, n]) => campo(n, (f.COLUMNAS_BATCH[k] = inp(p.COLUMNAS_BATCH[k])))));
   const g_tipos = h("div", { class: "form" }, meta.tipos.map(([k, n]) => campo(n, (f.TIPOS[k] = inp(p.TIPOS[k])))));
   const err = h("p", { class: "err" });
+  /* Elementos adicionales: cada fila lleva sus campos editables; agregar/quitar vuelve a pintar el formulario conservando lo escrito */
+  f.EXTRAS = (p.ELEMENTOS || []).map((x) => ({ nombre: x.nombre, unidad: inp(x.unidad), divisor: inp(x.divisor), metodo: inp(x.metodo), metodo_sobre: inp(x.metodo_sobre) }));
+  const conservar = () => Object.assign({}, p, leer());
+  const g_elem = h("div", null,
+    h("p", { class: "nota" }, "Elementos base (no se pueden quitar): " + meta.base.join(", ") + ". Puede agregar otros (por ejemplo Au, Fe, S): luego complete sus LD, máximo, LPD y mejor valor (BV) en las tablas de abajo. Los datos del laboratorio deben traer la columna «Símbolo|método»."),
+    f.EXTRAS.length ? h("div", { class: "grid-p", style: { gridTemplateColumns: "auto repeat(4, minmax(80px, 1fr)) auto" } },
+      h("span"), ["Unidad (% o g/t)", "Divisor Round Robin", "Método propio", "Sobrelímite propio"].map((c) => h("span", { class: "cab" }, c)), h("span"),
+      f.EXTRAS.map((x) => [h("span", { class: "eti" }, x.nombre), x.unidad, x.divisor, x.metodo, x.metodo_sobre,
+        h("button", { class: "chico", title: "Quitar este elemento", onclick: () => {
+          const o = conservar(); o.ELEMENTOS = o.ELEMENTOS.filter((y) => y.nombre !== x.nombre);
+          ddParametrosForm(cont, { p: o, meta: { ...meta, elem: [...meta.base, ...o.ELEMENTOS.map((y) => y.nombre)] } }); } }, "✕")]).flat()) : null,
+    h("div", { class: "fila" }, h("button", { onclick: async () => {
+      const nombre = await pedir("Agregar elemento", "Símbolo del elemento (letras y números, por ejemplo Au):");
+      if (!nombre) return;
+      const unidad = await pedir("Agregar elemento", `Unidad de ${nombre}:`, "%", "text", ["%", "g/t"]);
+      if (!unidad) return;
+      const o = conservar();
+      o.ELEMENTOS = [...o.ELEMENTOS, { nombre: nombre.trim(), unidad, divisor: unidad === "%" ? "10000" : "1", metodo: "", metodo_sobre: "" }];
+      ddParametrosForm(cont, { p: o, meta: { ...meta, elem: [...meta.base, ...o.ELEMENTOS.map((y) => y.nombre)] } });
+    } }, "Agregar elemento…"), h("span", { class: "nota" }, "Se aplica al guardar; el cálculo, los gráficos, las consultas y el Excel usan todos los elementos. El informe Word mantiene el cuerpo del modelo y agrega un Anexo 2 con los elementos adicionales.")));
   const leer = () => {
     const v = (x) => x.value;
     const o = { LD: {}, MAX: {}, LPD: {}, BV: {}, DUP: {}, FC_BLANCO: {}, COLUMNAS_BATCH: {}, TIPOS: {} };
+    o.ELEMENTOS = f.EXTRAS.map((x) => ({ nombre: x.nombre, unidad: v(x.unidad), divisor: v(x.divisor), metodo: v(x.metodo), metodo_sobre: v(x.metodo_sobre) }));
     for (const k of ["LD", "MAX", "LPD"]) for (const e of E) o[k][e] = v(f[k][e]);
     for (const [t] of meta.dup) o.DUP[t] = f.DUP[t].map(v);
     for (const [t] of meta.std) { o.BV[t] = {}; for (const e of E) o.BV[t][e] = v(f.BV[t][e]); }
     for (const [t] of meta.blanco) o.FC_BLANCO[t] = v(f.FC_BLANCO[t]);
-    o.BV2SD = {}; for (const [t] of meta.std) { o.BV2SD[t] = {}; for (const e of E) o.BV2SD[t][e] = v(f.BV2SD[t][e]); }
+    o.BV2SD = {}; for (const [t] of meta.std) { o.BV2SD[t] = {}; for (const e of meta.base) o.BV2SD[t][e] = v(f.BV2SD[t][e]); }
     for (const k of ["FACTOR_MIN", "FACTOR_MAX", "batch_desde", "batch_hasta", "control_externo", "METODO", "METODO_SOBRELIMITE"]) o[k] = v(f[k]);
     o.SEPARADOR = f.SEP_SEL.value === "otro" ? (f.SEP_OTRO.value || "") : f.SEP_SEL.value;
     o.DENS = { proyecto: v(f.DENS.proyecto), corte: v(f.DENS.corte) };
@@ -159,7 +182,7 @@ function ddParametrosForm(cont, datos) {
     const txt = cambios.slice(0, 20).map(([k, a, b]) => `${k}: ${a} → ${b}`).join("\n") + (cambios.length > 20 ? `\n… y ${cambios.length - 20} más` : "");
     if (!await confirmar("Guardar parámetros", `Se guardarán ${cambios.length} cambios:\n\n${txt}\n\nSe recalculará todo. ¿Continuar?`, "Guardar")) return;
     const r = await hacer("Guardando y recalculando…", () => llamar("parametros_guardar", leer()));
-    if (r) { aviso("Parámetros guardados y recalculado.", "ok"); refrescar(); }
+    if (r) { await ddActualizarElementos(); aviso("Parámetros guardados y recalculado.", "ok"); refrescar(); }
   }
   anadir(cont, h("h1", null, "Parámetros"),
     h("p", { class: "sub" }, "Valores iniciales del informe de setiembre 2026. Se guardan en el proyecto (Parametros/parametros.json) y cada cambio queda en el registro de actividad. Nota: el LPD de Cu y Mo del informe (0.003 y 0.001) difiere del guardado en Qorec (0.03 y 0.0025); confirme cuál corresponde."),
@@ -178,9 +201,9 @@ function ddParametrosForm(cont, datos) {
         const txt = v.cambios.length ? v.cambios.slice(0, 25).map((c) => `• ${c[0]}: ${c[1]} → ${c[2]}`).join("\n") + (v.cambios.length > 25 ? `\n… y ${v.cambios.length - 25} más` : "") : "(sin cambios respecto a lo guardado)";
         if (!await confirmar("Importar libro de configuración", `Hojas leídas: ${v.hojas.join(", ")}.\nSe aplicarán ${v.cambios.length} cambios:\n\n${txt}\n\nSe recalculará todo. ¿Continuar?`, "Aplicar")) return;
         const x = await hacer("Aplicando y recalculando…", () => llamar("config_aplicar", r[0]));
-        if (x) { aviso(`Configuración aplicada (${x.hojas.join(", ")}).`, "ok", 8000); refrescar(); }
+        if (x) { await ddActualizarElementos(); aviso(`Configuración aplicada (${x.hojas.join(", ")}).`, "ok", 8000); refrescar(); }
       } }, "Importar libro de configuración…")),
-    err,
+    err, tarjeta("Elementos", g_elem),
     h("div", { class: "cols dos" }, tarjeta("Límites de detección (%, Ag en g/t)", g_lim), tarjeta("Duplicados (método hiperbólico)", g_dup, h("p", { class: "nota" }, "m = (2+e)/(2−e);  b = LPD × F;  f(x) = √(m²x² + b²)"))),
     h("div", { class: "cols dos" }, tarjeta("Estándares: mejor valor (BV)", g_bv), tarjeta("Blancos y valores fuera de rango", g_bl)),
     tarjeta("Certificado de los estándares: 2SD del mejor valor (ppm; Ag en g/t) — solo para la Tabla 7 del informe", g_2sd),

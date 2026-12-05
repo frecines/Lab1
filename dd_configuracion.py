@@ -31,6 +31,8 @@ LEEME = [
     "  LD / MAX / LPD: por elemento. FC_BLANCO: factor del límite de cada blanco. DUP_ERROR y DUP_F: error % y factor F de cada duplicado.",
     "  GENERAL: factores, alcance de batches, métodos y separador. DENSIDAD: proyecto y fecha de corte (AAAA-MM-DD).",
     "  COLUMNAS_BATCH: nombre de cada columna en el archivo del batch. TIPOS: texto de la columna QC para cada tipo de muestra.",
+    "Elementos adicionales: agregue una fila ELEMENTO (Clave = símbolo, Valor = unidad), sus filas LD / MAX / LPD y sus filas en Estandares (BV).",
+    "  Los datos del laboratorio deben traer la columna «Símbolo|método» (por ejemplo Au|FA350). Opcional: ELEMENTO_DIVISOR, ELEMENTO_METODO y ELEMENTO_METODO_SOBRE.",
     "Hoja Estandares: mejor valor (BV) y 2SD del certificado de cada estándar y elemento (unidades de la hoja Parametros; el 2SD en ppm, Ag en g/t).",
     "Hoja Leyendas: Tipo (Alteración o Litología), Código, Descripción y Abreviatura. Si importa esta hoja reemplaza las leyendas del proyecto.",
     "",
@@ -45,9 +47,16 @@ class ErrorConfiguracion(ValueError):
 
 def _filas_parametros(p):
     filas = []
+    extras = p.get("ELEMENTOS", [])
+    for x in extras:
+        n = x["nombre"]
+        filas += [("ELEMENTO", n, x["unidad"], "Elemento adicional: unidad (% o g/t). Para quitarlo, borre sus filas en todas las hojas"),
+                  ("ELEMENTO_DIVISOR", n, x["divisor"], "Round Robin: divisor ppm → unidad (10000 para %, 1 para g/t)"),
+                  ("ELEMENTO_METODO", n, x["metodo"], "Método de análisis propio (vacío = el general)"),
+                  ("ELEMENTO_METODO_SOBRE", n, x["metodo_sobre"], "Método de sobrelímite propio (vacío = el general)")]
     for clave, nombre in (("LD", "Límite de detección"), ("MAX", "Máximo de detección"), ("LPD", "Límite práctico de detección")):
-        for e in dp.ELEM:
-            filas.append((clave, e, p[clave][e], f"{nombre} de {e} ({dp.UNIDAD[e]})"))
+        for e in dp.elementos(p):
+            filas.append((clave, e, p[clave][e], f"{nombre} de {e} ({dp.unidad_de(p, e)})"))
     for t in dp.TIPOS_BLANCO:
         filas.append(("FC_BLANCO", t, p["FC_BLANCO"][t], "Límite seguro = factor × LPD"))
     for t in dp.TIPOS_DUP:
@@ -82,7 +91,7 @@ def exportar(ruta, p, leyendas=None):
         for j, c in enumerate(df.columns):
             ws.write(0, j, c, negrita)
         # Estandares
-        filas = [(t, dp.NOMBRE_STD[t], e, p["BV"][t][e], p["BV2SD"][t][e]) for t in dp.TIPOS_STD for e in dp.ELEM]
+        filas = [(t, dp.NOMBRE_STD[t], e, p["BV"][t][e], p["BV2SD"][t].get(e, "")) for t in dp.TIPOS_STD for e in dp.elementos(p)]
         de = pd.DataFrame(filas, columns=["Estandar", "Nombre", "Elemento", "BV", "2SD_certificado"])
         de.to_excel(w, sheet_name=HOJA_E, index=False)
         ws = w.sheets[HOJA_E]
@@ -143,13 +152,28 @@ def leer(ruta, p_actual):
     dfp = _hoja(libro, HOJA_P)
     if dfp is not None:
         dfp = _cols(dfp, ["Seccion", "Clave", "Valor"])
+        # 1.º los elementos adicionales: la hoja manda (los que no estén listados se quitan)
+        extras = {}
+        for r in dfp.itertuples(index=False):
+            s = _norm(r.Seccion)
+            if s.startswith("elemento") and _txt(r.Clave):
+                x = extras.setdefault(_txt(r.Clave), {"nombre": _txt(r.Clave), "unidad": "", "divisor": None, "metodo": "", "metodo_sobre": ""})
+                campo = {"elemento": "unidad", "elemento_divisor": "divisor", "elemento_metodo": "metodo", "elemento_metodo_sobre": "metodo_sobre"}.get(s)
+                if campo is None:
+                    raise ErrorConfiguracion(f"Parametros: la sección «{r.Seccion}» no existe.")
+                v = _txt(r.Valor)
+                x[campo] = (_num(v, f"Parametros / {r.Seccion} / {r.Clave}") if campo == "divisor" else v) if v != "" else x[campo]
+        p["ELEMENTOS"] = list(extras.values())
+        elems = dp.elementos(dp.normalizar({"ELEMENTOS": p["ELEMENTOS"]}))
         for r in dfp.itertuples(index=False):
             sec, clave, valor = _norm(r.Seccion), _txt(r.Clave), r.Valor
             if not sec or not clave or _txt(valor) == "":
                 continue
             donde = f"Parametros / {r.Seccion} / {clave}"
+            if sec.startswith("elemento"):
+                continue
             if sec in ("ld", "max", "lpd"):
-                e = _elem(clave, donde)
+                e = _elem(clave, donde, elems)
                 p[sec.upper()][e] = _num(valor, donde)
             elif sec == "fc_blanco":
                 p["FC_BLANCO"][_tipo(clave, dp.TIPOS_BLANCO, donde)] = _num(valor, donde)
@@ -177,12 +201,13 @@ def leer(ruta, p_actual):
     if dfe is not None:
         dfe = _cols(dfe, ["Estandar", "Elemento", "BV"])
         extra = _hoja(libro, HOJA_E)
+        elems = dp.elementos(p)
         col2sd = next((c for c in extra.columns if _norm(c) in ("2sd_certificado", "2sd")), None)
         for i, r in enumerate(dfe.itertuples(index=False)):
             if _txt(r.Estandar) == "" and _txt(r.Elemento) == "":
                 continue
             donde = f"Estandares / {r.Estandar} / {r.Elemento}"
-            t, e = _tipo(r.Estandar, dp.TIPOS_STD, donde), _elem(r.Elemento, donde)
+            t, e = _tipo(r.Estandar, dp.TIPOS_STD, donde), _elem(r.Elemento, donde, elems)
             if _txt(r.BV) != "":
                 p["BV"][t][e] = _num(r.BV, donde)
             if col2sd is not None and _txt(extra[col2sd].iloc[i]) != "":
@@ -214,10 +239,11 @@ def leer(ruta, p_actual):
     return {"p": p, "leyendas": leyendas, "hojas": hojas}
 
 
-def _elem(valor, donde):
-    e = next((x for x in dp.ELEM if _norm(x) == _norm(valor)), None)
+def _elem(valor, donde, elems):
+    e = next((x for x in elems if _norm(x) == _norm(valor)), None)
     if e is None:
-        raise ErrorConfiguracion(f"{donde}: el elemento «{valor}» no está entre {', '.join(dp.ELEM)}.")
+        raise ErrorConfiguracion(f"{donde}: el elemento «{valor}» no está entre {', '.join(elems)}. "
+                                 "Para agregarlo, defínalo con una fila ELEMENTO en la hoja Parametros.")
     return e
 
 

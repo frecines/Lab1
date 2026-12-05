@@ -17,7 +17,7 @@ import dd_leyes as dl
 import dd_params as dp
 
 COLS_REF = ["Mean", "Mean +2SD", "Mean -2SD", "Mean + 3SD", "Mean -3SD"]
-DIVISOR = {"Cu": 1e4, "Mo": 1e4, "As": 1e4, "Zn": 1e4, "Ag": 1.0}
+DIVISOR = dp.DIVISOR          # mismo objeto: se actualiza con dp.activar (elementos adicionales)
 ESTANDAR_A_TIPO = {"STD_BAJO": dp.T_SB, "STD_MEDIO": dp.T_SM, "STD_ALTO": dp.T_SA}
 
 

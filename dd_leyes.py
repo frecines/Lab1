@@ -208,7 +208,7 @@ def cargar_leyes(archivos, p=None, avisos=None):
     DISPATCH, fechas, ARCHIVO y, por elemento, valor y bandera ('Cu', 'Cu_flag').
     """
     p = dp.normalizar(p or {})
-    metodo, sobre = p["METODO"], p["METODO_SOBRELIMITE"]
+    elementos = dp.elementos(p)
     avisos = avisos if avisos is not None else []
     filas = []
     for item in archivos:
@@ -226,20 +226,22 @@ def cargar_leyes(archivos, p=None, avisos=None):
                 "DISPATCH": meta.get("DispatchNo") or meta.get("DespatchNo", ""),
                 "FECHA_RECIBIDA": meta.get("DATE RECEIVED", ""),
                 "FECHA_FIN": meta.get("DATE FINALIZED", "")}
-        for e in dp.ELEM:
+        for e in elementos:
+            metodo = dp.metodos(p, e)[0]
             col = df.get(f"{e}|{metodo}")
             if col is None:
                 avisos.append(f"{nombre_arch}: no tiene {e} con el metodo {metodo}.")
         for _, r in df.iterrows():
             rec = {"COD_LAB": r.COD_LAB, **base, "ARCHIVO": r.ARCHIVO}
-            for e in dp.ELEM:
+            for e in elementos:
+                metodo, sobre = dp.metodos(p, e)
                 v, flag = regla_valor(r.get(f"{e}|{metodo}"), r.get(f"{e}|{sobre}"), e, p)
                 rec[e], rec[e + "_flag"] = v, flag
             filas.append(rec)
     if not filas:
         return pd.DataFrame(columns=["COD_LAB", "LAB_JOB", "DISPATCH", "FECHA_RECIBIDA",
                                      "FECHA_FIN", "ARCHIVO"]
-                            + [c for e in dp.ELEM for c in (e, e + "_flag")])
+                            + [c for e in elementos for c in (e, e + "_flag")])
     todo = pd.DataFrame(filas)
     repetidos = int(todo.COD_LAB.duplicated().sum())
     if repetidos:

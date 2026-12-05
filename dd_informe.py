@@ -377,6 +377,10 @@ def contexto(est, datos):
     t5 = t["T5_Contaminacion"].copy()
     t5.columns = ["control", "elem", "N", "fallos", "TE", "clase"] + list(t5.columns[6:])
     c["t5"] = t5
+    # El cuerpo del informe sigue el modelo (elementos base); los adicionales van en un anexo propio.
+    c["extras"] = [e for e in dp.ELEM if e not in dp.ELEM_BASE]
+    c["t3_extra"], c["t4_extra"], c["t5_extra"] = (x[x.elem.isin(c["extras"])] for x in (t3, t4, t5))
+    c["t3"], c["t4"], c["t5"] = (x[x.elem.isin(dp.ELEM_BASE)] for x in (t3, t4, t5))
     c["ajustes"], c["retiradas"], c["cambios"] = _ajustes_por_categoria(res)
     c["manual"] = manual
     return c
@@ -487,7 +491,7 @@ def generar(ruta, est, datos, incluir_graficos=True, incluir_anexo=True, avance=
         txt += "Los resultados obtenidos muestran que todos los elementos y estándares evaluados presentan un sesgo entre 0 y 5%, correspondiente al rango de exactitud Aceptable."
     else:
         partes = []
-        for e in dp.ELEM:
+        for e in dp.ELEM_BASE:
             d = malos[malos.elem == e]
             if len(d):
                 partes.append(f"{e} ({'%' if e != 'Ag' else 'g/t'}), con un sesgo de " + lista(
@@ -507,7 +511,7 @@ def generar(ruta, est, datos, incluir_graficos=True, incluir_anexo=True, avance=
     datos4, rel4 = [], {}
     manual = c["manual"]
     orden_std = ["CHNB-16", "CHNM-17", "CHNA-18"]
-    for e in dp.ELEM:
+    for e in dp.ELEM_BASE:
         for k, s in enumerate(orden_std):
             r = t4[(t4.elem == e) & (t4["std"] == s)]
             if r.empty:
@@ -580,7 +584,7 @@ def generar(ruta, est, datos, incluir_graficos=True, incluir_anexo=True, avance=
     inf.p("texto", "Límite de detección o Limite practico de detección:")
     inf.leyenda_tabla("Límite de Detección (LD) y Límite práctico de detección (LPD)")
     t6 = inf.add(copy.deepcopy(inf.proto["t6"]))
-    for tr, e in zip(filas(t6)[1:], dp.ELEM):
+    for tr, e in zip(filas(t6)[1:], dp.ELEM_BASE):
         cs = celdas(tr)
         poner_celda(cs[1], f"{p['LD'][e]:g}")
         poner_celda(cs[2], f"{p['LPD'][e]:g}")
@@ -596,7 +600,7 @@ def generar(ruta, est, datos, incluir_graficos=True, incluir_anexo=True, avance=
     def figuras(categoria, tipo, titulo, ancho):
         if not incluir_graficos:
             return
-        for e in dp.ELEM:
+        for e in dp.ELEM_BASE:
             g = graficos.get((categoria, tipo, e))
             if g is not None:
                 inf.figura(g, titulo.format(e=e, etq=ETIQ[e]), ancho)
@@ -646,7 +650,7 @@ def generar(ruta, est, datos, incluir_graficos=True, incluir_anexo=True, avance=
     inf.leyenda_tabla("Best Value y tipo de certificado de estándares")
     t7 = inf.add(copy.deepcopy(inf.proto["t7"]))
     to_ppm = lambda e, val: val * (1e4 if e != "Ag" else 1)      # noqa: E731
-    for tr, e in zip(filas(t7)[2:], dp.ELEM):
+    for tr, e in zip(filas(t7)[2:], dp.ELEM_BASE):
         cs = celdas(tr)
         for k, tipo in enumerate((dp.T_SB, dp.T_SM, dp.T_SA)):
             clave = f"{dp.NOMBRE_STD[tipo]}|{e}"
@@ -749,6 +753,38 @@ def generar(ruta, est, datos, incluir_graficos=True, incluir_anexo=True, avance=
             inf.n_graf += 1
             inf.leyenda_grafico(f"Gráfico {inf.n_graf}. {nombre}")
             _imagen(inf, gd, 15)
+
+    # ---- anexo: elementos adicionales (fuera del modelo del informe)
+    if c["extras"]:
+        sin_nan = lambda filas_: [[("—" if str(x) == "nan" else x) for x in f_] for f_ in filas_]    # noqa: E731
+        inf.salto()
+        inf.p("anexo", "Anexo 2")
+        inf.p("anexo_sub", "Resultados de los elementos adicionales: " + lista(c["extras"]))
+        inf.p("texto", "Los elementos adicionales a Cu, Ag, Mo, As y Zn se evalúan con los mismos criterios y parámetros que los demás; "
+                       "sus resultados se presentan en las tablas siguientes.")
+        inf.leyenda_tabla("Límite de detección (LD) y práctico (LPD) de los elementos adicionales")
+        inf.tabla_generica(["Elemento", "Unidad", "LD", "LPD", "Máximo"],
+                           [[e, dp.UNIDAD[e], f"{p['LD'][e]:g}", f"{p['LPD'][e]:g}", f"{p['MAX'][e]:g}"] for e in c["extras"]], pesos=[2, 1.5, 1.5, 1.5, 1.5])
+        inf.vacio()
+        inf.leyenda_tabla("Resultados de Precisión (elementos adicionales)")
+        inf.tabla_generica(["Control", "Elemento", "N", "Fallas", "TE (%)", "Clase"],
+                           sin_nan([[r.control, r.elem, r.N, r.fallas, f"{r.TE:.2f}", r.clase] for r in c["t3_extra"].itertuples()]), pesos=[3.2, 1.5, 1, 1.2, 1.3, 1.8])
+        inf.vacio()
+        inf.leyenda_tabla("Resultados de Exactitud (elementos adicionales)")
+        inf.tabla_generica(["Elemento", "Estándar", "BV", "Media", "N", "MFC", "Sesgo (%)", "CV (%)", "Clase"],
+                           sin_nan([[r.elem, r.std, f"{r.BV:g}", f"{r.media:.6g}", int(r.N), int(r.MFC), f"{r.sesgo:.2f}", f"{r.CV:.2f}", r.clase]
+                                    for r in c["t4_extra"].itertuples()]), pesos=[1.3, 1.6, 1.2, 1.4, 0.8, 0.8, 1.3, 1.2, 1.7])
+        inf.vacio()
+        inf.leyenda_tabla("Resultados de Contaminación (elementos adicionales)")
+        inf.tabla_generica(["Control", "Elemento", "N", "Fallos", "TE (%)", "Clase"],
+                           sin_nan([[r.control, r.elem, r.N, r.fallos, f"{r.TE:.2f}", r.clase] for r in c["t5_extra"].itertuples()]), pesos=[3.2, 1.5, 1, 1.2, 1.3, 1.8])
+        inf.vacio()
+        if incluir_graficos:
+            for (cat, titulo) in (("Duplicados", "Evaluación de la Precisión – {tipo} {e}"), ("Estándares", "Evaluación de la Exactitud – Estándar {tipo} {e}"),
+                                  ("Blancos", "Evaluación de la Contaminación – {tipo} {e}")):
+                for e in c["extras"]:
+                    for g in (x for x in graficos.values() if x.categoria == cat and x.elemento == e):
+                        inf.figura(g, titulo.format(tipo=dp.CORTO.get(g.tipo, ""), e=e), 15)
 
     resaltar_pendientes(inf.doc)
     os.makedirs(os.path.dirname(ruta), exist_ok=True)

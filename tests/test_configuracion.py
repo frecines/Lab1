@@ -142,3 +142,120 @@ def test_consultas_hechas(tmp_path):
     assert {f[0] for f in r19["tabla"]["filas"]} == {"19", "20"}
     x = ok(a.llamar("consulta_exportar", ["blancos_fallidos", str(tmp_path / "c.xlsx"), "Todos", None, True]))
     assert os.path.exists(x["ruta"])
+
+
+# ------------------------------------------------------------ elementos adicionales
+def _p_con_au(**extra):
+    p = dp.normalizar({"ELEMENTOS": [dict({"nombre": "Au", "unidad": "g/t"}, **extra)]})
+    p["LD"]["Au"], p["MAX"]["Au"], p["LPD"]["Au"] = 0.01, 100.0, 0.02
+    for t in dp.TIPOS_STD:
+        p["BV"][t]["Au"] = 0.5
+    return p
+
+
+def test_parametros_con_elemento_adicional():
+    p = _p_con_au()
+    assert dp.elementos(p) == dp.ELEM_BASE + ["Au"] and p["ELEMENTOS"][0]["divisor"] == 1.0
+    dp.validar(p)
+    dp.activar(p)
+    try:
+        assert dp.ELEM[-1] == "Au" and dp.UNIDAD["Au"] == "g/t" and dp.DIVISOR["Au"] == 1.0
+    finally:
+        dp.activar(dp.normalizar({}))
+    assert dp.ELEM == dp.ELEM_BASE and "Au" not in dp.UNIDAD
+    falta = dp.normalizar({"ELEMENTOS": [{"nombre": "Fe", "unidad": "%"}]})
+    with pytest.raises(dp.ErrorParametros, match="LD de Fe"):
+        dp.validar(falta)
+    for malo, msg in (("Cu", "repetido"), ("1x", "no válido"), ("A u", "no válido")):
+        with pytest.raises(dp.ErrorParametros, match=msg):
+            dp.validar(dict(_p_con_au(), ELEMENTOS=[{"nombre": malo, "unidad": "%", "divisor": 1e4, "metodo": "", "metodo_sobre": ""}]))
+
+
+def test_leyes_con_elemento_y_metodo_propio(tmp_path):
+    import dd_leyes as dl
+    lineas = ["LabjobNo :,PELIM2600001", "DispatchNo :,GQ26-01-0001", "CLIENT :,C", "# of SAMPLES:,2", "DATE RECEIVED :,01/07/2026",
+              "DATE FINALIZED :,10/07/2026", "PROJECT :,P", "CERTIFICATE COMMENTS :,", "",
+              ",WGHT,MA405,FA350,", "SAMPLE,WGT,Cu,Au,", "DESCRIPTION,kg,%,g/ton,",
+              "MIN DETECTION,0.01,0.001,0.01,", "MAX DETECTION,,1,100,",
+              "26204041,0.2,0.156,0.35,", "26204042,0.2,0.223,<0.01,"]
+    ruta = tmp_path / "au.csv"
+    ruta.write_text("\r\n".join(lineas) + "\r\n", encoding="utf-8-sig")
+    avisos = []
+    d = dl.cargar_leyes([str(ruta)], _p_con_au(metodo="FA350"), avisos)
+    assert list(d.Au.round(3)) == [0.35, 0.005] and list(d.Au_flag) == ["", "<"]
+    assert d.Cu.iloc[0] == 0.156
+    assert not [a for a in avisos if "Au" in a]
+    # sin el metodo propio, avisa que falta Au con MA405
+    avisos = []
+    dl.cargar_leyes([str(ruta)], _p_con_au(), avisos)
+    assert any("Au" in a and "MA405" in a for a in avisos)
+
+
+def test_libro_con_elemento_nuevo(tmp_path):
+    p = _p_con_au(metodo="FA350")
+    ruta = str(tmp_path / "cfg.xlsx")
+    cf.exportar(ruta, p)
+    libro = openpyxl.load_workbook(ruta)
+    assert any(r[0].value == "ELEMENTO" and r[1].value == "Au" for r in libro["Parametros"].iter_rows(min_row=2))
+    assert any(r[2].value == "Au" for r in libro["Estandares"].iter_rows(min_row=2))
+    c = cf.leer(ruta, dp.normalizar({}))                   # un proyecto sin Au recibe el elemento desde el libro
+    assert dp.elementos(c["p"])[-1] == "Au" and c["p"]["ELEMENTOS"][0]["metodo"] == "FA350"
+    assert c["p"]["LPD"]["Au"] == 0.02 and c["p"]["BV"][dp.T_SB]["Au"] == 0.5
+    wb = openpyxl.load_workbook(ruta)                      # sin las filas ELEMENTO el elemento se quita (las demas siguen)
+    ws = wb["Parametros"]
+    for fila in list(ws.iter_rows(min_row=2)):
+        if str(fila[0].value).startswith("ELEMENTO") or fila[1].value == "Au":
+            for c_ in fila:
+                c_.value = None
+    ws2 = wb["Estandares"]
+    for fila in ws2.iter_rows(min_row=2):
+        if fila[2].value == "Au":
+            for c_ in fila:
+                c_.value = None
+    wb.save(ruta)
+    assert cf.leer(ruta, p)["p"]["ELEMENTOS"] == []
+    wb = openpyxl.load_workbook(ruta)                      # un elemento desconocido da un mensaje que indica como agregarlo
+    wb["Parametros"].append(["LD", "Fe", 0.01, ""])
+    wb.save(ruta)
+    with pytest.raises(cf.ErrorConfiguracion, match="fila ELEMENTO"):
+        cf.leer(ruta, p)
+
+
+def test_elemento_adicional_en_todo_el_flujo(tmp_path):
+    datos = os.environ.get("QAQC_DD_DATOS")
+    if not datos:
+        pytest.skip("QAQC_DD_DATOS no definido")
+    import shutil
+
+    import docx
+    a = Api(DialogosPrueba(), Ajustes(str(tmp_path / "aj.json")))
+    ok(a.crear_proyecto("diamantina", str(tmp_path), "X1"))
+    j = lambda *x: os.path.join(datos, *x)  # noqa: E731
+    leyes = sorted(os.path.join(datos, "leyes_todas", n) for n in os.listdir(j("leyes_todas")))
+    shutil.copy(j("parametros.json"), a._proyecto.ruta_parametros())
+    ok(a.llamar("agregar", ["Batch", [j("BATCH.xlsx")]]))
+    ok(a.llamar("agregar", ["Leyes", leyes]))
+    try:
+        form = ok(a.llamar("parametros", []))["p"]
+        form["ELEMENTOS"] = [{"nombre": "Au", "unidad": "g/t", "divisor": "1", "metodo": "", "metodo_sobre": ""}]
+        for k, v in (("LD", 0.01), ("MAX", 100), ("LPD", 0.02)):
+            form[k]["Au"] = str(v)
+        for t in dp.TIPOS_STD:
+            form["BV"][t]["Au"] = "0.5"
+        ok(a.llamar("parametros_guardar", [form]))
+        assert [e["nombre"] for e in ok(a.llamar("elementos", []))] == dp.ELEM_BASE + ["Au"]
+        assert not ok(a.llamar("grafico", ["Duplicados", 0, "Au", True]))["vacio"]
+        assert ok(a.llamar("consulta", ["duplicados_error", "Au", None, True]))["tabla"]["cols"]
+        r = ok(a.llamar("resultados", [True]))
+        assert any(f[1] == "Au" for f in r["tablas"]["T3_Precision"]["filas"])
+        d = ok(a.llamar("informe_datos", []))
+        d.update(para="A", de="B", asunto="X", graficos=False, anexo=False)
+        ruta = ok(a.llamar("informe", [d]))["ruta"]
+        texto = "\n".join(p_.text for p_ in docx.Document(ruta).paragraphs)
+        assert "Anexo 2" in texto and "elementos adicionales" in texto
+        # y se puede volver a los cinco elementos base
+        form["ELEMENTOS"] = []
+        ok(a.llamar("parametros_guardar", [form]))
+        assert dp.ELEM == dp.ELEM_BASE
+    finally:
+        dp.activar(dp.normalizar({}))

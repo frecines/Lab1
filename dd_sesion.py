@@ -84,7 +84,7 @@ class Diamantina:
                 "set_control_externo", "grafico", "densidad", "rr", "rr_aplicar", "exportar",
                 "abrir_ruta_proyecto", "abrir_entradas", "lpd_datos", "lpd_guardar", "informe_datos", "informe", "conteo_entradas", "informe_batches", "densidad_actualizar", "leyendas", "leyendas_guardar", "leyendas_importar",
                 "leyendas_plantilla", "leyendas_restablecer", "info_base", "config_exportar", "config_vista", "config_aplicar",
-                "consultas", "consulta", "consulta_exportar")
+                "consultas", "consulta", "consulta_exportar", "elementos")
 
     def __init__(self, proyecto, ajustes=None):
         self.estado_ = dd_estado.Estado(proyecto)
@@ -157,8 +157,8 @@ class Diamantina:
         return wu.limpiar(wu.base_info(self.e.db))
 
     # ---------------------------------------------------------------- parametros
-    def _meta_parametros(self):
-        return {"elem": dp.ELEM, "dup": [[t, dp.CORTO[t]] for t in dp.TIPOS_DUP],
+    def _meta_parametros(self, p=None):
+        return {"elem": dp.elementos(p or self.e.p), "base": dp.ELEM_BASE, "dup": [[t, dp.CORTO[t]] for t in dp.TIPOS_DUP],
                 "std": [[t, f"{dp.CORTO[t]} ({dp.NOMBRE_STD[t]})"] for t in dp.TIPOS_STD],
                 "blanco": [[t, dp.CORTO[t]] for t in dp.TIPOS_BLANCO],
                 "columnas": [[k, v] for k, v in ETIQUETA_COLUMNA.items()],
@@ -168,10 +168,16 @@ class Diamantina:
         return wu.limpiar({"p": self.e.p, "meta": self._meta_parametros()})
 
     def parametros_defecto(self):
-        return wu.limpiar({"p": dp.normalizar({}), "meta": self._meta_parametros()})
+        d = dp.normalizar({})
+        return wu.limpiar({"p": d, "meta": self._meta_parametros(d)})
 
     def parametros_importar(self, ruta):
-        return wu.limpiar({"p": dp.leer(ruta), "meta": self._meta_parametros()})
+        d = dp.leer(ruta)
+        return wu.limpiar({"p": d, "meta": self._meta_parametros(d)})
+
+    def elementos(self):
+        """Elementos del proyecto (los base y los adicionales) con su unidad."""
+        return [{"nombre": e, "unidad": dp.UNIDAD.get(e, "%"), "base": e in dp.ELEM_BASE} for e in dp.ELEM]
 
     # ------------------------------------------------- libro de configuracion (Excel)
     def config_exportar(self, ruta):
@@ -226,17 +232,27 @@ class Diamantina:
     def _formulario(self, f):
         """El formulario de la web (todo texto) -> dict de parametros validado."""
         p = {"LD": {}, "MAX": {}, "LPD": {}, "BV": {}, "DUP": {}, "FC_BLANCO": {}}
+        extras = []
+        for x in f.get("ELEMENTOS", []):
+            try:
+                div = str(x.get("divisor", "")).strip().replace(",", ".")
+                extras.append({"nombre": x.get("nombre", ""), "unidad": x.get("unidad", ""), "divisor": float(div) if div else None,
+                               "metodo": x.get("metodo", ""), "metodo_sobre": x.get("metodo_sobre", "")})
+            except ValueError:
+                raise ValueError(f"El divisor de {x.get('nombre', '')} para Round Robin debe ser un número.") from None
+        p["ELEMENTOS"] = extras
+        elems = dp.elementos(dp.normalizar({"ELEMENTOS": extras}))
         for k in ("LD", "MAX", "LPD"):
-            for e in dp.ELEM:
-                p[k][e] = _num(f[k][e], f"{k} de {e}")
+            for e in elems:
+                p[k][e] = _num(f[k].get(e, ""), f"{k} de {e}")
         for t in dp.TIPOS_DUP:
             p["DUP"][t] = [_num(f["DUP"][t][0], f"error de {dp.CORTO[t]}"),
                            _num(f["DUP"][t][1], f"factor F de {dp.CORTO[t]}")]
         for t in dp.TIPOS_STD:
-            p["BV"][t] = {e: _num(f["BV"][t][e], f"BV {dp.CORTO[t]} {e}") for e in dp.ELEM}
+            p["BV"][t] = {e: _num(f["BV"][t].get(e, ""), f"BV {dp.CORTO[t]} {e}") for e in elems}
         p["FC_BLANCO"] = {t: _num(f["FC_BLANCO"][t], f"factor {dp.CORTO[t]}") for t in dp.TIPOS_BLANCO}
         if "BV2SD" in f:
-            p["BV2SD"] = {t: {e: _num(f["BV2SD"][t][e], f"2SD del certificado {dp.CORTO[t]} {e}") for e in dp.ELEM}
+            p["BV2SD"] = {t: {e: _num(f["BV2SD"][t][e], f"2SD del certificado {dp.CORTO[t]} {e}") for e in dp.ELEM_BASE}
                           for t in dp.TIPOS_STD}
         p.update(FACTOR_MIN=_num(f["FACTOR_MIN"], "factor '<x'"), FACTOR_MAX=_num(f["FACTOR_MAX"], "factor '>x'"),
                  batch_desde=int(_num(f["batch_desde"], "batch desde")),

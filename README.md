@@ -364,3 +364,9 @@ de la versión original; poner `None` para desactivarlo.
 - **Parámetros → Descargar / Importar libro de configuración**: un Excel con las hojas Parametros, Estandares y Leyendas (`dd_configuracion.py`). Se edita la columna amarilla y se importa; antes de aplicar se muestran los cambios y se valida todo. Si el libro trae solo algunas hojas, lo demás no cambia.
 - **Consultas**: listas hechas (blancos fallidos, duplicados con error, estándares fuera de límite, resumen y tasa de error por batch, controles por sondaje, leyes altas) con filtro de elemento, versión y batches, y exportación a Excel (`dd_consultas.py`).
 - **Exportar**: Excel y PNG usan la misma selección de batches que el informe Word.
+
+## Elementos adicionales (diamantina)
+
+Además de Cu, Ag, Mo, As y Zn se pueden agregar otros elementos (Au, Fe, S…) desde **Parámetros → Elementos → Agregar elemento** o con filas `ELEMENTO` en el libro de configuración. Cada uno lleva su unidad (% o g/t), su divisor para Round Robin y, opcionalmente, su propio método de análisis. Hay que completar su LD, máximo, LPD y mejor valor (BV). Los datos del laboratorio deben traer la columna `Símbolo|método` (por ejemplo `Au|FA350`).
+
+Tablas, gráficos, consultas, Excel y Round Robin usan todos los elementos. El informe Word conserva el cuerpo del modelo (elementos base) y agrega un **Anexo 2** con las tablas y gráficos de los adicionales. Los elementos base no se pueden quitar.
