@@ -98,7 +98,7 @@ def rd(fig, d, e, p, nombres=(PRI, SEC)):
 
 def bland(fig, d, e, p, nombres=(PRI, SEC)):
     ng.bland_altman(fig, d.x_pri if d is not None else [], d.y_sec if d is not None else [],
-                    f"{e}: Bland-Altman {nombres[0]} vs {nombres[1]}", dp.UNIDAD[e])
+                    f"{e}: Bland-Altman {nombres[0]} vs {nombres[1]}", dp.UNIDAD[e], ids=None if d is None else d.COD_LAB.astype(str).values)
 
 
 # categoria -> funcion de dibujo; las dos primeras van al informe, las demas solo se ven en la aplicacion

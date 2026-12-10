@@ -45,6 +45,8 @@ class Estado:
         self.densidad = None            # dict con muestras de densidad y leyendas
         self.manual = {}                # Round Robin y estado de certificado tecleados
         self.avisos = []                # mensajes para el usuario
+        self.problemas_entrada = {}     # tipo -> {archivo: motivo} de los archivos que no se pudieron leer
+        self.seleccion = {"modo": "alcance"}   # que muestras entran al QAQC: alcance de Parametros, todo, batches o codigos
         self.batch = self.leyes = None  # tablas leidas (para recalcular sin releer archivos)
         self.archivos_leyes = []        # resumen por archivo de leyes
         self.faltantes = []             # entradas que faltan para calcular
@@ -130,6 +132,10 @@ class Estado:
 
     def _sincronizar_labsec(self, por_fecha):
         pr, db = self.proyecto, self.db
+        self.problemas_entrada = {}
+
+        def fallo(tipo, nombre, e):
+            self.problemas_entrada.setdefault(tipo, {})[nombre] = str(e)
         for f in por_fecha([f for f in pr.archivos("LabSec_Batch") if f.lower().endswith(EXTENSIONES_EXCEL)])[:1]:
             nombre, h = os.path.basename(f), qaqc_db.hash_archivo(f)
             if not db.activo_igual("LabSec_Batch", nombre, h):
@@ -137,6 +143,7 @@ class Estado:
                     db.importar_tabla("LabSec_Batch", nombre, dls.leer_batch(f), h, os.path.getsize(f))
                 except (ValueError, OSError) as e:
                     self.avisos.append(f"Batch del laboratorio secundario {nombre}: {e}")
+                    fallo("LabSec_Batch", nombre, e)
         for f in pr.archivos("LabSec_Resultados"):
             if not f.lower().endswith(EXTENSIONES_EXCEL):
                 continue
@@ -148,6 +155,7 @@ class Estado:
                 db.importar_lab(nombre, h, os.path.getsize(f), meta, ancho, "leyes", tipo="LabSec_Resultados")
             except Exception as e:  # noqa: BLE001
                 self.avisos.append(f"Laboratorio secundario {nombre}: {e}")
+                fallo("LabSec_Resultados", nombre, e)
         for f in pr.archivos("LabSec_Informe"):
             if not f.lower().endswith(".pdf"):
                 continue
@@ -158,6 +166,7 @@ class Estado:
                 db.importar_documento("LabSec_Informe", nombre, h, os.path.getsize(f), dls.leer_pdf(f))
             except Exception as e:  # noqa: BLE001
                 self.avisos.append(f"Informe de ensayo {nombre}: {e}")
+                fallo("LabSec_Informe", nombre, e)
 
     def _cargar_labsec(self):
         """Datos del laboratorio secundario (None si no se cargo nada) con sus advertencias."""
@@ -241,11 +250,44 @@ class Estado:
         self._cargar_densidad()
         return self
 
+    def batch_seleccionado(self):
+        """(batch, parametros) restringidos a la seleccion activa. `alcance` usa batch_desde / batch_hasta de Parametros."""
+        sel, b, p = self.seleccion, self.batch, self.p
+        modo = sel.get("modo", "alcance")
+        if modo == "alcance" or b is None or not len(b):
+            return b, p
+        if modo == "todo":
+            lotes = b.BATCH
+        elif modo == "batch":
+            b = b[b.BATCH.isin({int(x) for x in sel.get("batches", [])})]
+            lotes = b.BATCH
+        else:                                                         # codigo: rango de codigos de laboratorio
+            cod = pd.to_numeric(b.COD_LAB, errors="coerce")
+            desde = pd.to_numeric(sel.get("desde"), errors="coerce")
+            hasta = pd.to_numeric(sel.get("hasta"), errors="coerce")
+            mascara = pd.Series(True, index=b.index)
+            if pd.notna(desde):
+                mascara &= cod >= desde
+            if pd.notna(hasta):
+                mascara &= cod <= hasta
+            b = b[mascara]
+            lotes = b.BATCH
+        if not len(b):
+            raise ValueError("La selección no contiene muestras.")
+        return b, dict(p, batch_desde=int(lotes.min()), batch_hasta=int(lotes.max()))
+
+    def texto_seleccion(self):
+        s = self.seleccion
+        return {"alcance": "Alcance de Parámetros", "todo": "Todos los batches",
+                "batch": "Batches " + ", ".join(str(x) for x in sorted(int(v) for v in s.get("batches", []))),
+                "codigo": f"Códigos {s.get('desde') or '…'} a {s.get('hasta') or '…'}"}[s.get("modo", "alcance")]
+
     def recalcular(self):
         """Recalcula con la bitacora y los parametros actuales (sin releer los archivos)."""
         if self.batch is None or self.leyes is None:
             return
-        self.res = dc.Resultado(self.batch, self.leyes, self.bit, self.p)
+        batch, p = self.batch_seleccionado()
+        self.res = dc.Resultado(batch, self.leyes, self.bit, p)
         self.avisos = [a for a in self.avisos if not a.startswith(PREFIJO_AVISO_CALCULO)]
         self.avisos += [PREFIJO_AVISO_CALCULO + a for a in self.res.avisos]
         if self.res.problemas_bitacora:

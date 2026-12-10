@@ -26,6 +26,7 @@ import dd_plots
 import dd_labsec as dls
 import dd_labsec_plots as dlp
 import dd_roundrobin as rrm
+import explicaciones
 import nuevos_graficos as ng
 import estilo_graficos as eg
 import web_util as wu
@@ -99,7 +100,7 @@ class Diamantina:
                 "abrir_ruta_proyecto", "abrir_entradas", "lpd_datos", "lpd_guardar", "informe_datos", "informe", "conteo_entradas", "informe_batches", "densidad_actualizar", "leyendas", "leyendas_guardar", "leyendas_importar",
                 "leyendas_plantilla", "leyendas_restablecer", "info_base", "config_exportar", "config_vista", "config_aplicar",
                 "consultas", "consulta", "consulta_exportar", "elementos",
-                "labsec_estado", "labsec_grafico", "labsec_exportar")
+                "labsec_estado", "labsec_grafico", "labsec_exportar", "seleccion_estado", "seleccion_aplicar")
 
     def __init__(self, proyecto, ajustes=None):
         self.estado_ = dd_estado.Estado(proyecto)
@@ -142,7 +143,8 @@ class Diamantina:
     def entradas(self):
         pr = self.proyecto
         out = {tipo: {"titulo": t, "ayuda": a, "ext": ext, "varios": v, "paso": paso, "obligatorio": obl,
-                      "archivos": self.e.nombres_archivos(tipo)}
+                      "archivos": self.e.nombres_archivos(tipo),
+                      "problemas": [f"{n}: {m}" for n, m in self.e.problemas_entrada.get(tipo, {}).items()]}
                for tipo, (t, a, ext, v, paso, obl) in ENTRADAS.items()}
         df = self.e.archivos_leyes
         return wu.limpiar({"tipos": out, "leyes": wu.a_tabla(df, semaforo=False) if df is not None and len(df) else None})
@@ -449,8 +451,19 @@ class Diamantina:
                 nota = ("Apoyo para el LPD: error relativo por par de pulpa contra su promedio, con el LD y el "
                         "LPD configurados. El LPD del informe es un parámetro (ver Parámetros).") \
                     if categoria == "LPD" else ""
-                return dict(self._web(g), nombre=g.nombre, nota=nota, vacio=False)
+                return dict(self._web(g), nombre=g.nombre, nota=nota, vacio=False, explicacion=explicaciones.texto(categoria))
         return {"vacio": True}
+
+    @staticmethod
+    def _destinos_matriz(filas, categoria, tipos):
+        """Celda (fila, elemento) -> grafico al que lleva el clic."""
+        dest = {}
+        for fila in filas:
+            idx = next((i for i, t in enumerate(tipos) if t.startswith(fila) or fila.startswith(t) or fila in t), None)
+            if idx is not None:
+                for e in dp.ELEM:
+                    dest[(fila, e)] = {"cat": categoria, "tipo": idx, "elem": e}
+        return dest
 
     def _nuevo(self, categoria, tipo, elemento, con):
         """Graficos adicionales (solo para ver en la aplicacion)."""
@@ -484,14 +497,16 @@ class Diamantina:
         elif categoria == "★ Matriz de precisión":
             d3 = t3.assign(control=t3.control.map(sin_par))
             filas = list(dict.fromkeys(d3.control))
+            dest = self._destinos_matriz(filas, "Duplicados", dp.TIPOS_DUP)
             dibujar = lambda fig: ng.matriz(fig, d3, filas, dp.ELEM, "TE", "Precisión: tasa de error por elemento",      # noqa: E731
-                                             "Verde ≤ 10 % · ámbar 10–20 % · rojo > 20 %", pie)
+                                             "Verde ≤ 10 % · ámbar 10–20 % · rojo > 20 %. Haga clic en una celda para ver su gráfico.", pie, destinos=dest)
             tam = (8.2, 1.9 + 0.55 * len(filas))
         elif categoria == "★ Matriz de contaminación":
             d5 = t5.assign(control=t5.control.map(sin_par))
             filas = list(dict.fromkeys(d5.control))
+            dest = self._destinos_matriz(filas, "Blancos", dp.TIPOS_BLANCO)
             dibujar = lambda fig: ng.matriz(fig, d5, filas, dp.ELEM, "TE", "Contaminación: tasa de error por elemento",    # noqa: E731
-                                             "Verde ≤ 5 %", pie)
+                                             "Verde ≤ 5 %. Haga clic en una celda para ver su gráfico.", pie, destinos=dest)
             tam = (8.2, 1.9 + 0.55 * len(filas))
         elif categoria in ("★ Q-Q de duplicados", "★ RD-Plot de duplicados"):
             d = dc.pares_duplicados(m, tipo, elemento, p)
@@ -507,7 +522,7 @@ class Diamantina:
             b = dc.detalle_blancos(m, tipo, elemento, p)
             prev = m.drop_duplicates("COD_LAB").set_index("COD_LAB")[elemento].astype(float)
             pa = m.drop_duplicates("COD_LAB").set_index("COD_LAB").PARENT
-            b = b.assign(prec=b.COD_LAB.map(pa).map(prev))
+            b = b.assign(COD_PREC=b.COD_LAB.map(pa), prec=b.COD_LAB.map(pa).map(prev))
             dibujar = lambda fig: ng.precedente_blanco(fig, b, f"{dp.CORTO[tipo]} — {elemento}: muestra precedente vs blanco", dp.UNIDAD[elemento], pie=pie)   # noqa: E731
             tam = (8, 6.5)
         elif categoria == "★ Histórico de estándares":
@@ -530,7 +545,8 @@ class Diamantina:
             nombre = "deriva (CUSUM)" if f is ng.cusum else "escala z"
             dibujar = lambda fig: f(fig, d, f"{dp.CORTO[tipo]} ({dp.NOMBRE_STD[tipo]}) — {elemento}: {nombre}", pie=pie)   # noqa: E731
             tam = (10, 5)
-        return dict(wu.figura_web(dibujar, tam), nombre=categoria, nota="Gráfico adicional: solo se ve en la aplicación; no se incluye en el informe.", vacio=False)
+        return dict(wu.figura_web(dibujar, tam), nombre=categoria, nota="Gráfico adicional: solo se ve en la aplicación; no se incluye en el informe.", vacio=False,
+                    explicacion=explicaciones.texto(categoria))
 
     # ----------------------------------------------------------------------- LPD
     def lpd_datos(self, elemento="Cu", tipo=dp.T_DP, filtro="ninguno", desde="", hasta=""):
@@ -701,15 +717,58 @@ class Diamantina:
                 "graficos": True, "anexo": True,
                 "resumen": f"{len(t1)} batches ({int(t1.BATCH.min())} al {int(t1.BATCH.max())}), {len(est.res.m_original)} muestras evaluadas"}
 
+    # ------------------------------------------------------- seleccion de muestras
+    def seleccion_estado(self):
+        est = self.e
+        base = {"seleccion": dict(est.seleccion), "texto": est.texto_seleccion()}
+        if est.batch is None:
+            return dict(base, batches=[])
+        b = est.batch.assign(con=est.batch.COD_LAB.isin(set(est.leyes.COD_LAB)) if est.leyes is not None else False)
+        g = b.groupby("BATCH").agg(muestras=("COD_LAB", "size"), con_resultados=("con", "sum"),
+                                   desde=("COD_LAB", "min"), hasta=("COD_LAB", "max")).reset_index()
+        usados = set(est.res.m_original.BATCH.unique()) if est.res is not None else set()
+        return wu.limpiar(dict(base, batches=[{"batch": int(r.BATCH), "muestras": int(r.muestras), "con_resultados": int(r.con_resultados),
+                                               "desde": str(r.desde), "hasta": str(r.hasta), "en_alcance": int(r.BATCH) in usados}
+                                              for r in g.itertuples()]))
+
+    def seleccion_aplicar(self, modo, batches=None, desde="", hasta=""):
+        """Define que muestras entran al QAQC: alcance, todo, batches (lista) o codigos (desde / hasta)."""
+        if modo not in ("alcance", "todo", "batch", "codigo"):
+            raise ValueError("Modo de selección desconocido.")
+        anterior = dict(self.e.seleccion)
+        self.e.seleccion = {"modo": modo, "batches": [int(x) for x in (batches or [])], "desde": str(desde or "").strip(), "hasta": str(hasta or "").strip()}
+        if modo == "batch" and not self.e.seleccion["batches"]:
+            self.e.seleccion = anterior
+            raise ValueError("Marque al menos un batch.")
+        if modo == "codigo" and not (self.e.seleccion["desde"] or self.e.seleccion["hasta"]):
+            self.e.seleccion = anterior
+            raise ValueError("Escriba el código inicial y/o el final.")
+        try:
+            self._catalogos = {}
+            self.e.recalcular()
+        except ValueError:
+            self.e.seleccion = anterior
+            self.e.recalcular()
+            raise
+        self.proyecto.registrar("Selección de muestras", self.e.texto_seleccion())
+        return self.seleccion_estado()
+
     # ------------------------------------------------------- laboratorio secundario
+    def _batches_activos(self, batches):
+        """Sin batches explicitos, la seleccion activa manda (si no es el alcance de Parametros)."""
+        if batches is None and self.e.seleccion.get("modo", "alcance") != "alcance" and self.e.res is not None:
+            return {int(x) for x in self.e.res.m_original.BATCH.unique()}
+        return batches
+
     def _labsec_pares(self, batches=None):
+        batches = self._batches_activos(batches)
         ls = self.e.labsec
         if ls is None or ls["batch"] is None or ls["sec"] is None or self.e.leyes is None:
             return {}
         return dls.construir_pares(ls["batch"], ls["sec"], self.e.leyes, self.e.p, batches, self.e.batch)
 
     def _labsec_sondajes(self, batches=None):
-        return dls.sondajes_est(self.e, batches)
+        return dls.sondajes_est(self.e, self._batches_activos(batches))
 
     def labsec_estado(self, batches=None):
         ls = self.e.labsec
@@ -733,7 +792,7 @@ class Diamantina:
         for g in dlp.catalogo(pares, self.e.p):
             if g.tipo == tipo and g.elemento == elemento:
                 nota = "" if dlp.TIPOS[int(tipo_idx)][2] else "Gráfico informativo: no se exporta en el informe Word."
-                return dict(self._web(g), nombre=g.nombre, nota=nota, vacio=False)
+                return dict(self._web(g), nombre=g.nombre, nota=nota, vacio=False, explicacion=explicaciones.texto(tipo))
         return {"vacio": True}
 
     def labsec_exportar(self, ruta, batches=None):
@@ -760,8 +819,9 @@ class Diamantina:
         g = b.groupby("BATCH").agg(muestras=("COD_LAB", "size"), con_resultados=("con", "sum"),
                                    sondaje=("HOLE_NUMBER", lambda s: s.astype(str).mode().iloc[0] if len(s) else "")).reset_index()
         p = est.p
+        usados = set(est.res.m_original.BATCH.unique()) if est.res is not None else set()
         return wu.limpiar({"batches": [{"batch": int(r.BATCH), "muestras": int(r.muestras), "con_resultados": int(r.con_resultados),
-                                        "sondaje": r.sondaje, "en_alcance": bool(p["batch_desde"] <= r.BATCH <= p["batch_hasta"])}
+                                        "sondaje": r.sondaje, "en_alcance": int(r.BATCH) in usados}
                                        for r in g.itertuples()],
                            "alcance": [p["batch_desde"], p["batch_hasta"]]})
 

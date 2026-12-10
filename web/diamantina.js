@@ -29,7 +29,8 @@ function montarDiamantina(info) {
         { icono: "ajustes", texto: "Parámetros", accion: () => irAPagina("Parámetros") },
         { icono: "libro", texto: "Bitácora", ayuda: "Ajustes de la bitácora", accion: () => irAPagina("Ajustes") }] },
       { nombre: "Ayuda", botones: [{ icono: "guia", texto: "Guía", ayuda: "Recorrido inicial: qué importar y en qué botón", accion: guiaDiamantina }] },
-      { nombre: "Calcular", botones: [{ icono: "recalcular", texto: "Recalcular", ayuda: "Leer de nuevo el proyecto y recalcular", accion: async () => { if (await ddRecargar()) refrescar(); } },
+      { nombre: "Calcular", botones: [{ icono: "buscar", texto: "Selección", ayuda: "Elegir qué muestras entran al QAQC: por batch o por código", accion: ddSeleccion },
+        { icono: "recalcular", texto: "Recalcular", ayuda: "Leer de nuevo el proyecto y recalcular", accion: async () => { if (await ddRecargar()) refrescar(); } },
         { icono: "diana", texto: "LPD", accion: () => irAPagina("LPD") }] },
       { nombre: "Resultados", botones: [{ icono: "tabla", texto: "Tablas", ayuda: "Resultados (T1 a T6)", accion: () => irAPagina("Resultados") },
         { icono: "grafico", texto: "Gráficos", accion: () => irAPagina("Gráficos") },
@@ -44,6 +45,37 @@ function montarDiamantina(info) {
       { nombre: "Round Robin", render: ddRoundRobin }, { nombre: "Lab. secundario", render: ddLabSec }, { nombre: "Exportar", render: ddExportar }],
   });
 }
+/* Seleccion de muestras del QAQC: alcance de Parametros, todo, por batches o por rango de codigos */
+async function ddSeleccion() {
+  const E = await hacer("", () => llamar("seleccion_estado"));
+  if (!E) return;
+  if (!E.batches.length) return aviso("Cargue el batch y las leyes primero.");
+  let modo = E.seleccion.modo;
+  const marcados = new Set((E.seleccion.batches && E.seleccion.batches.length ? E.seleccion.batches : E.batches.filter((x) => x.en_alcance).map((x) => x.batch)));
+  const checks = {};
+  const desde = h("input", { value: E.seleccion.desde || "", placeholder: "código inicial", style: { width: "150px" } });
+  const hasta = h("input", { value: E.seleccion.hasta || "", placeholder: "código final", style: { width: "150px" } });
+  const tablaB = h("div", { class: "tabla", style: { maxHeight: "260px" } }, h("table", null,
+    h("thead", null, h("tr", null, ["", "Batch", "Muestras", "Con resultados", "Códigos"].map((c) => h("th", null, c)))),
+    h("tbody", null, E.batches.map((x) => h("tr", { style: { opacity: x.con_resultados ? 1 : 0.5 } },
+      h("td", null, (checks[x.batch] = h("input", { type: "checkbox", checked: marcados.has(x.batch), disabled: !x.con_resultados,
+        onchange: (ev) => { modo = "batch"; marcar(); ev.target.checked ? marcados.add(x.batch) : marcados.delete(x.batch); } }))),
+      h("td", null, x.batch), h("td", { class: "n" }, x.muestras), h("td", { class: "n" }, x.con_resultados), h("td", null, `${x.desde} – ${x.hasta}`))))));
+  const opciones = [["alcance", "Alcance de Parámetros (lo habitual)"], ["todo", "Todos los batches"], ["batch", "Solo los batches marcados"], ["codigo", "Un rango de códigos de muestra"]];
+  const radios = {};
+  const marcar = () => Object.entries(radios).forEach(([k, r]) => (r.checked = k === modo));
+  const fila = (k, t, extra) => h("div", { class: "fila", style: { margin: "4px 0" } }, h("label", null, (radios[k] = h("input", { type: "radio", name: "selmodo", checked: modo === k, onchange: () => { modo = k; } })), " " + t), extra || null);
+  const cuerpo = h("div", null,
+    h("p", { class: "nota" }, "Elija qué muestras entran al QAQC: todo o por partes. Las tablas, gráficos, consultas y el Excel usan esta selección; el informe Word propone los mismos batches (allí puede cambiarlos)."),
+    fila("alcance", opciones[0][1]), fila("todo", opciones[1][1]), fila("batch", opciones[2][1]),
+    tablaB, h("div", { style: { height: "8px" } }),
+    fila("codigo", opciones[3][1], h("span", null, "de ", desde, " a ", hasta)));
+  const r = await abrirModal({ titulo: "Selección de muestras para el QAQC", cuerpo, clase: "ancho", botones: [{ texto: "Cancelar", valor: null }, { texto: "Aplicar", valor: true, primario: true }] });
+  if (!r) return;
+  const x = await hacer("Recalculando…", () => llamar("seleccion_aplicar", modo, [...marcados], desde.value, hasta.value));
+  if (x) { aviso("Selección aplicada: " + x.texto, "ok"); refrescar(); }
+}
+
 async function ddRecargar(mensaje) {
   const r = await hacer("Leyendo el proyecto…", () => llamar("recargar"));
   if (r) aviso(mensaje || (r.con_datos ? `Proyecto cargado: ${r.muestras} muestras evaluadas.` : "Faltan entradas: " + r.faltantes.join(", ") + "."), r.con_datos ? "ok" : "");
@@ -89,7 +121,8 @@ async function ddEntradas(cont) {
     const titulo = h("div", { style: { display: "flex", alignItems: "center" } }, h("span", { class: "paso-n" }, d.paso), d.titulo,
       h("span", { class: "badge " + (d.obligatorio ? "obl" : "") }, d.obligatorio ? "Obligatorio" : "Opcional"),
       d.archivos.length ? h("span", { class: "badge hecho" }, `✓ ${d.archivos.length} archivo${d.archivos.length > 1 ? "s" : ""}`) : null);
-    anadir(cont, tarjeta(null, h("h2", null, titulo), h("p", { class: "nota" }, d.ayuda), lista, h("div", { class: "fila", style: { marginTop: "8px" } },
+    anadir(cont, tarjeta(null, h("h2", null, titulo), h("p", { class: "nota" }, d.ayuda), lista,
+      (d.problemas || []).map((m) => h("p", { class: "err", style: { margin: "6px 0 0" } }, "⚠ No se pudo leer " + m)), h("div", { class: "fila", style: { marginTop: "8px" } },
       h("button", { class: d.archivos.length ? "" : "pri", "data-guia": "add-" + tipo, onclick: async () => {
         const rutas = await hacer("", () => api("dialogo_archivos", d.ext, d.varios));
         if (!rutas || !rutas.length) return;
@@ -330,7 +363,7 @@ async function ddResultados(cont) {
 async function ddGraficos(cont) {
   cont.className = "pagina fija";
   const g = DD.graf;
-  const area = h("div", { class: "imagen-cont crece" }), nota = h("p", { class: "nota" });
+  const area = h("div", { class: "imagen-cont crece" }), nota = h("p", { class: "nota" }), expl = h("div");
   const tipos = DD_CATS[g.cat];
   const sel = (opc, val, f) => selectorDe(opc, val, f);
   const mover = (d) => { g.elem = DD_ELEM[(DD_ELEM.indexOf(g.elem) + d + DD_ELEM.length) % DD_ELEM.length]; refrescar(); };
@@ -338,13 +371,14 @@ async function ddGraficos(cont) {
     h("div", { class: "fila" }, "Gráfico", sel(Object.keys(DD_CATS), g.cat, (v) => { g.cat = v; g.tipo = 0; refrescar(); }),
       "Control", sel(tipos.length ? tipos.map((t, i) => [i, t]) : [[0, "—"]], g.tipo, (v) => { g.tipo = +v; pintar(); }, { disabled: !tipos.length }),
       "Elemento", sel(DD_ELEM, g.elem, (v) => { g.elem = v; pintar(); }), "Versión", sel([[1, "Con cambios"], [0, "Original"]], g.ver ? 1 : 0, (v) => { g.ver = v === "1"; pintar(); }),
-      h("button", { onclick: () => mover(-1) }, "◀"), h("button", { onclick: () => mover(1) }, "▶")), area, nota);
+      h("button", { onclick: () => mover(-1) }, "◀"), h("button", { onclick: () => mover(1) }, "▶")), area, nota, expl);
   async function pintar() {
     const r = await hacer("Dibujando…", () => llamar("grafico", g.cat, g.tipo, g.elem, g.ver));
     if (!r) return;
-    vaciar(area); nota.textContent = "";
+    vaciar(area); vaciar(expl); nota.textContent = "";
     if (r.vacio) return (nota.textContent = "Cargue el batch y las leyes para ver los gráficos.");
-    area.append(imagenInteractiva(r)); nota.textContent = r.nota;
+    area.append(imagenInteractiva(r, (d) => { g.cat = d.cat; g.tipo = d.tipo; g.elem = d.elem; refrescar(); })); nota.textContent = r.nota;
+    expl.append(explicacionGrafico(r.explicacion));
   }
   pintar();
 }
@@ -366,13 +400,13 @@ async function ddLabSec(cont) {
   if (!E.resumen) { anadir(cont, h("p", { class: "nota" }, "Aún no hay pares primario–secundario (revise que el batch, las leyes del primario y los resultados del secundario compartan códigos).")); return; }
   const g = DD.labsec = DD.labsec || { tipo: 0, elem: E.elementos[0] };
   if (!E.elementos.includes(g.elem)) g.elem = E.elementos[0];
-  const area = h("div", { class: "imagen-cont" }), nota = h("p", { class: "nota" });
+  const area = h("div", { class: "imagen-cont" }), nota = h("p", { class: "nota" }), expl = h("div");
   async function pintar() {
     const r = await hacer("Dibujando…", () => llamar("labsec_grafico", g.tipo, g.elem));
     if (!r) return;
-    vaciar(area); nota.textContent = "";
+    vaciar(area); vaciar(expl); nota.textContent = "";
     if (r.vacio) return (nota.textContent = "Sin pares para este gráfico.");
-    area.append(imagenInteractiva(r)); nota.textContent = r.nota;
+    area.append(imagenInteractiva(r)); nota.textContent = r.nota; expl.append(explicacionGrafico(r.explicacion));
   }
   anadir(cont, tarjeta("Resumen por elemento", tabla(E.resumen, { clase: "alta" })),
     E.sondajes ? tarjeta("Muestras re-ensayadas por sondaje", tabla(E.sondajes, { clase: "alta" })) : null,
@@ -382,7 +416,7 @@ async function ddLabSec(cont) {
         const r = await hacer("", () => api("dialogo_guardar", "Laboratorio_secundario.xlsx", "excel"));
         if (r) { await hacer("Creando el Excel…", () => llamar("labsec_exportar", r)); aviso("Excel creado: " + r, "ok", 8000); }
       } }, "Exportar Excel…")),
-    area, nota);
+    area, nota, expl);
   pintar();
 }
 

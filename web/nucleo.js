@@ -136,10 +136,19 @@ function menuContextual(ev, items) {
 
 /* ------------------------------------------------------------ graficos */
 let _tip;
-function imagenInteractiva(f) {
+function imagenInteractiva(f, alCelda) {
   const img = h("img", { src: f.png, draggable: false });
   const pto = h("div", { class: "pto" });
   const cont = h("div", { class: "visor" }, img, pto);
+  const celdaEn = (ev) => {            // zonas con clic (matrices): coordenadas de la imagen
+    if (!f.celdas || !alCelda) return null;
+    const r = img.getBoundingClientRect(), k = f.w / r.width, x = (ev.clientX - r.left) * k, y = (ev.clientY - r.top) * k;
+    return f.celdas.find((c) => x >= c.x0 && x <= c.x1 && y >= c.y0 && y <= c.y1) || null;
+  };
+  if (f.celdas && alCelda) {
+    img.addEventListener("click", (ev) => { const c = celdaEn(ev); if (c) alCelda(c.d); });
+    img.addEventListener("mousemove", (ev) => { img.style.cursor = celdaEn(ev) ? "pointer" : ""; });
+  }
   const P = f.puntos || { x: [], y: [], t: [] };
   img.addEventListener("mousemove", (ev) => {
     const r = img.getBoundingClientRect(), k = f.w / r.width;
@@ -160,8 +169,15 @@ function imagenInteractiva(f) {
   return cont;
 }
 
+/* Cuadro «Qué muestra / cómo se genera» bajo un grafico (e = {muestra, genera} o null) */
+function explicacionGrafico(e) {
+  if (!e) return h("div");
+  return h("details", { class: "explica", open: true }, h("summary", null, "ℹ Qué muestra este gráfico y cómo se genera"),
+    h("p", null, h("b", null, "Qué muestra: "), e.muestra), h("p", null, h("b", null, "Cómo se genera: "), e.genera));
+}
+
 /* Visor con una pestaña por grafico. graficos: [{nombre, png, w, h, puntos}] */
-function visorGraficos(titulo, graficos, { avisos = [], pie = [] } = {}) {
+function visorGraficos(titulo, graficos, { avisos = [], pie = [], explicacion = null } = {}) {
   const area = h("div", { class: "imagen-cont" });
   const tabs = h("div", { class: "tabs" });
   const mostrar = (i) => {
@@ -170,7 +186,7 @@ function visorGraficos(titulo, graficos, { avisos = [], pie = [] } = {}) {
   };
   graficos.forEach((g, i) => tabs.append(h("button", { onclick: () => mostrar(i) }, g.nombre)));
   const cuerpo = h("div", { style: { display: "flex", flexDirection: "column", height: "78vh" } },
-    avisos.map((a) => h("p", { class: "nota" }, "ℹ " + a)), tabs, area);
+    avisos.map((a) => h("p", { class: "nota" }, "ℹ " + a)), tabs, area, explicacionGrafico(explicacion));
   const m = abrirModal({ titulo, cuerpo, clase: "ancho", botones: [...pie, { texto: "Cerrar", valor: null, primario: true }] });
   mostrar(0);
   return m;

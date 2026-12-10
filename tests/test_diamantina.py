@@ -424,3 +424,24 @@ def test_catalogo_completo_real(real, tmp_path):
     assert sum(g.categoria == "Round Robin" for g in lista) == 15
     for g in lista:
         dx.figura(g)
+
+
+
+@requiere_datos
+def test_seleccion_de_muestras_por_batch_y_por_codigo(real):
+    import dd_estado
+    est = dd_estado.Estado.__new__(dd_estado.Estado)          # solo se usan batch, leyes, p y bitacora
+    est.batch, est.p = real.m_original.drop_duplicates("COD_LAB"), real.p
+    est.seleccion = {"modo": "alcance"}
+    assert est.batch_seleccionado()[0] is est.batch
+    lotes = sorted(est.batch.BATCH.unique())[:2]
+    est.seleccion = {"modo": "batch", "batches": [int(x) for x in lotes]}
+    b, p2 = est.batch_seleccionado()
+    assert set(b.BATCH) == set(lotes) and p2["batch_desde"] == min(lotes) and p2["batch_hasta"] == max(lotes)
+    cods = pd.to_numeric(est.batch.COD_LAB)
+    est.seleccion = {"modo": "codigo", "desde": str(int(cods.min())), "hasta": str(int(cods.min()) + 50)}
+    b, _ = est.batch_seleccionado()
+    assert 0 < len(b) <= 51 and (pd.to_numeric(b.COD_LAB) <= cods.min() + 50).all()
+    est.seleccion = {"modo": "codigo", "desde": "1", "hasta": "2"}
+    with pytest.raises(ValueError):
+        est.batch_seleccionado()

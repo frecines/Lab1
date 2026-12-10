@@ -52,7 +52,7 @@ const minaRequiereProcesado = (cont) => {
 async function minaGraficos(grupo, clave) {
   const r = await hacer("Dibujando gráficos…", () => llamar("graficos", grupo, clave || null));
   if (!r) return;
-  visorGraficos(r.titulo, r.graficos, { avisos: r.avisos, pie: [{ texto: "Guardar PNG (300 dpi)", accion: async () => {
+  visorGraficos(r.titulo, r.graficos, { avisos: r.avisos, explicacion: r.explicacion, pie: [{ texto: "Guardar PNG (300 dpi)", accion: async () => {
     const g = await hacer("Guardando…", () => llamar("guardar_graficos", grupo, clave || null));
     if (g) aviso(`${g.cantidad} gráficos guardados en ${g.carpeta}`, "ok", 8000);
   } }] });

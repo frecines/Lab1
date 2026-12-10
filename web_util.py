@@ -125,12 +125,20 @@ def figura_web(dibujar, tamano, dpi=100, tips=True):
     fig = Figure(figsize=tamano, dpi=dpi, facecolor="white")
     FigureCanvasAgg(fig)
     fig._tips = [] if tips else None
+    fig._celdas = []
     eg.dibujar(dibujar, fig)
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=dpi)
     ancho, alto = fig.canvas.get_width_height()
     res = {"png": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii"),
            "w": int(ancho), "h": int(alto), "puntos": _puntos(fig, alto) if tips else {"x": [], "y": [], "t": []}}
+    celdas = []
+    for parche, destino in fig._celdas:                       # zonas en las que se puede hacer clic (matrices)
+        bb = parche.get_window_extent()
+        celdas.append({"x0": round(float(bb.x0), 1), "x1": round(float(bb.x1), 1),
+                       "y0": round(float(alto - bb.y1), 1), "y1": round(float(alto - bb.y0), 1), "d": destino})
+    if celdas:
+        res["celdas"] = celdas
     fig.clf()
     return res
 

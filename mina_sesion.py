@@ -17,6 +17,7 @@ import estilo_graficos as eg
 import mina_configuracion
 import mina_consultas
 import mina_parametros as mp
+import explicaciones
 import nuevos_graficos as ng
 from qaqc_estandares import es_referencial as es_referencial_std
 import qaqc_calc as calc
@@ -451,7 +452,7 @@ class Mina:
         graficos = []
         for et, unidad, p in self._pares_externos():
             graficos.append((et, f"Bland-Altman {et}", (10, 5.2), functools.partial(
-                ng.bland_altman, x=p["X"], y=p["Y"], titulo=f"Control externo — {et}: concordancia", unidad=unidad,
+                ng.bland_altman, x=p["X"], y=p["Y"], titulo=f"Control externo — {et}: concordancia", unidad=unidad, ids=p["SAMPLE_ID"].values,
                 pie=f"{cfg.LAB_INTERNO} vs {cfg.LAB_EXTERNO}")))
         return graficos
 
@@ -476,7 +477,7 @@ class Mina:
         for e in ["CU", "AG", "AS", "MO", "ZN"]:
             if e not in df or df[e].count() < 3:
                 continue
-            d = ng.serie_estandar(df[e])
+            d = ng.serie_estandar(df[e], ids=df["SAMPLE_ID"])
             nombre = "deriva (CUSUM)" if funcion is ng.cusum else "escala z"
             graficos.append((cfg.ETIQUETA[e], f"{prefijo} {conf['codigo']} {e}", (10, 5), functools.partial(
                 funcion, d=d, titulo=f"{conf['codigo']} — {cfg.ETIQUETA[e]}: {nombre}", pie="Operación mina")))
@@ -492,7 +493,7 @@ class Mina:
     def _lista_err_rel(self, clave):
         df = self.res.duplicados[clave]
         return [(cfg.ETIQUETA[e], f"Error relativo {clave} {e}", (8, 6.5), functools.partial(
-            ng.error_relativo, d=pd.DataFrame({"promedio": df[f"{e}_PROM"], "ER": df[f"{e}_RD"].abs()}),
+            ng.error_relativo, d=pd.DataFrame({"COD_LAB": df["SAMPLE_ID"], "promedio": df[f"{e}_PROM"], "ER": df[f"{e}_RD"].abs()}),
             titulo=f"{cfg.DUPLICADOS[clave]['nombre']} — {cfg.ETIQUETA[e]}: error relativo vs ley", unidad="%", pie="Operación mina"))
             for e in cfg.ELEMENTOS if f"{e}_RD" in df]
 
@@ -608,7 +609,10 @@ class Mina:
             titulo = self.res.conf_std[clave]["titulo"]
         elif grupo in ("cusum", "lj"):
             titulo = f"{titulo} - {self.res.conf_std[clave]['titulo']}"
-        return {"titulo": titulo, "avisos": avisos,
+        return {"titulo": titulo, "avisos": avisos, "explicacion": explicaciones.texto(grupo) or explicaciones.texto(
+                {"duplicado": "Duplicados", "qq": "★ Q-Q de duplicados", "rd": "★ RD-Plot de duplicados", "blanco": "Blancos", "precedente": "★ Precedente vs blanco",
+                 "estandar": "Estándares", "historico": "★ Histórico de estándares", "rma": "Regresión RMA", "qq_rma": "★ Q-Q", "rd_rma": "★ RD-Plot",
+                 "ba_rma": "★ Bland-Altman"}.get(grupo, "")),
                 "graficos": [dict(nombre=pestana, archivo=archivo, **wu.figura_web(dib, tam))
                              for pestana, archivo, tam, dib in lista]}
 

@@ -223,3 +223,8 @@ tbody tr:nth-child(even){background:color-mix(in srgb,var(--card) 55%,var(--pane
 .inicio h1,.inicio .sub{color:#1F2933}.inicio .sub{color:#6B7280}
 .proy{color:#1F2933}.proy .tarjeta,.proy .lista{background:#fff}
 @media (max-width:900px){.app{grid-template-columns:72px minmax(0,1fr)}}
+
+/* explicacion breve de cada grafico */
+.explica { margin: 10px 0 0; padding: 8px 14px; background: var(--card); border: 1px solid var(--borde); border-radius: 14px; font-size: 13px; color: var(--suave); }
+.explica summary { cursor: pointer; font-weight: 600; color: var(--texto); }
+.explica p { margin: 6px 0 2px; }

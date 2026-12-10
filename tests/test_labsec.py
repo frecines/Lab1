@@ -112,3 +112,16 @@ def test_graficos_informativos_nuevos_dibujan():
               lambda fig: ng.levey_jennings(fig, serie, "t"), lambda fig: ng.error_por_batch(fig, pd.DataFrame({"BATCH": [1, 1, 2], "error": [True, False, False]}), "t", etiqueta="Reporte")):
         f(Figure(figsize=(6, 4)))
     ng.precedente_blanco(Figure(), prec.iloc[0:0], "vacío", "%")          # sin datos: mensaje, no error
+
+
+def test_historico_ordena_los_batches_y_la_matriz_trae_celdas_con_clic():
+    import matplotlib
+    matplotlib.use("Agg")
+    import web_util as wu
+    import nuevos_graficos as ng
+    d = pd.DataFrame({"BATCH": [5, 1, 3, 1, 5, 3], "tipo": ["A"] * 3 + ["B"] * 3, "pct": [100, 101, 99, 98, 102, 100]})
+    g = wu.figura_web(lambda fig: ng.historico_estandares(fig, d, "t"), (8, 4))
+    assert len(g["puntos"]["t"]) == 6 and g["puntos"]["t"][0].startswith("A\nBatch 1")      # primero el batch menor
+    t = pd.DataFrame({"control": ["Blanco Fino"], "elem": ["Cu"], "TE": [1.0], "clase": ["Aceptable"]})
+    m = wu.figura_web(lambda fig: ng.matriz(fig, t, ["Blanco Fino"], ["Cu"], "TE", "t", destinos={("Blanco Fino", "Cu"): {"cat": "Blancos", "tipo": 0, "elem": "Cu"}}), (6, 3))
+    assert m["celdas"][0]["d"]["cat"] == "Blancos" and m["celdas"][0]["x1"] > m["celdas"][0]["x0"]
