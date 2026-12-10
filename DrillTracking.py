@@ -6,10 +6,6 @@ Created on Sun Feb 22 17:56:52 2026
 """
 
 import sys
-from PyQt5 import uic, QtCore, QtWidgets
-from PyQt5.QtWidgets import QApplication, QMainWindow, QFileDialog, QMessageBox
-from PyQt5.QtGui import QPalette
-from PyQt5.QtGui import QColor
 from datetime import datetime
 import pandas as pd
 import os
@@ -35,6 +31,360 @@ import re
 import unicodedata
 import colorsys
 
+# =====================================================================================================================
+# Interfaz pywebview
+# =====================================================================================================================
+# La interfaz es una página HTML (interfaz_web/index.html) mostrada con pywebview. Este bloque reemplaza a PyQt5:
+#   - QMessageBox / QFileDialog: mismos métodos estáticos que usaba la app, pero implementados con modales HTML y los
+#     diálogos de archivo de pywebview (así el resto del código no cambia).
+#   - _Widget: botones/etiquetas simulados (setEnabled, setText, ...) que actualizan la página.
+#   - Gráficos: matplotlib sigue dibujando igual (sliders, hover, etc. funcionan), pero con el backend WebAgg: cada
+#     figura se abre en su propia ventana pywebview y plt.show() espera a que se cierren (como antes).
+#   - Api: lo que llama la página (botones, observaciones y comparaciones).
+try:
+    import webview
+except ImportError:  # sin pywebview la app solo puede usarse "sin ventana" (pruebas / scripts)
+    webview = None
+import threading
+import json
+import uuid
+
+
+def _json_js(valor):
+    """Serializa a literal JS seguro (UTF-8, fechas/Timestamps/NaN como texto o null)."""
+    def _por_defecto(o):
+        if hasattr(o, "strftime"):
+            return o.strftime("%d/%m/%Y")
+        if isinstance(o, (np.integer,)):
+            return int(o)
+        if isinstance(o, (np.floating,)):
+            return None if np.isnan(o) else float(o)
+        if isinstance(o, (np.bool_,)):
+            return bool(o)
+        return str(o)
+    texto = json.dumps(_limpiar_nan(valor), ensure_ascii=False, default=_por_defecto, allow_nan=False)
+    return texto.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+
+
+def _limpiar_nan(valor):
+    if isinstance(valor, dict):
+        return {str(k): _limpiar_nan(v) for k, v in valor.items()}
+    if isinstance(valor, (list, tuple)):
+        return [_limpiar_nan(v) for v in valor]
+    if isinstance(valor, (float, np.floating)):
+        return None if (np.isnan(valor) or np.isinf(valor)) else float(valor)
+    if valor is pd.NaT or (not isinstance(valor, (str, bytes)) and valor is not None and _es_na(valor)):
+        return None
+    return valor
+
+
+def _es_na(valor):
+    try:
+        r = pd.isna(valor)
+        return bool(r) if not hasattr(r, "__len__") else False
+    except Exception:
+        return False
+
+
+class _Puente:
+    """Estado compartido con la ventana principal (None cuando se usa la app sin interfaz, p. ej. en pruebas)."""
+    ventana = None
+    bloqueo = threading.RLock()   # un solo manejador de botón a la vez (se libera mientras se espera una figura)
+    pendientes = {}               # id de mensaje -> [Event, respuesta]
+
+    @classmethod
+    def js(cls, codigo):
+        if cls.ventana is None:
+            return None
+        try:
+            return cls.ventana.evaluate_js(codigo)
+        except Exception:
+            return None
+
+    @classmethod
+    def llamar(cls, funcion, *args):
+        if cls.ventana is None:
+            return None
+        return cls.js(f"DT.{funcion}({', '.join(_json_js(a) for a in args)})")
+
+    @classmethod
+    def responder(cls, id_mensaje, valor):
+        par = cls.pendientes.get(id_mensaje)
+        if par:
+            par[1] = valor
+            par[0].set()
+
+    @classmethod
+    def cancelar_todo(cls):
+        for par in list(cls.pendientes.values()):
+            par[0].set()
+
+
+class QMessageBox:
+    """Sustituto de PyQt5.QMessageBox: mismos métodos estáticos, mostrados como modales en la página."""
+    Ok, Yes, No, Cancel = 1, 2, 4, 8
+
+    @staticmethod
+    def _mostrar(tipo, titulo, texto, botones, por_defecto):
+        if _Puente.ventana is None:
+            print(f"[{tipo.upper()}] {titulo}: {texto}")
+            return por_defecto
+        id_mensaje = uuid.uuid4().hex
+        par = [threading.Event(), por_defecto]
+        _Puente.pendientes[id_mensaje] = par
+        try:
+            _Puente.llamar("mensaje", id_mensaje, tipo, str(titulo), str(texto), botones)
+            par[0].wait()
+        finally:
+            _Puente.pendientes.pop(id_mensaje, None)
+        return par[1]
+
+    @staticmethod
+    def information(parent, titulo, texto, *args, **kwargs):
+        return QMessageBox._mostrar("info", titulo, texto, ["ok"], QMessageBox.Ok)
+
+    @staticmethod
+    def warning(parent, titulo, texto, *args, **kwargs):
+        return QMessageBox._mostrar("warning", titulo, texto, ["ok"], QMessageBox.Ok)
+
+    @staticmethod
+    def critical(parent, titulo, texto, *args, **kwargs):
+        return QMessageBox._mostrar("error", titulo, texto, ["ok"], QMessageBox.Ok)
+
+    @staticmethod
+    def question(parent, titulo, texto, buttons=None, defaultButton=None):
+        r = QMessageBox._mostrar("question", titulo, texto, ["yes", "no"], QMessageBox.No)
+        return QMessageBox.Yes if r in (QMessageBox.Yes, "yes") else QMessageBox.No
+
+
+def _filtros_pywebview(filtro):
+    """'Excel Files (*.xlsx; *.xlsm);;Todos (*.*)' (formato Qt) -> tuplas de pywebview ('Excel Files (*.xlsx;*.xlsm)')."""
+    tipos = []
+    for parte in str(filtro or "").split(";;"):
+        m = re.match(r"^\s*(.*?)\s*\((.*)\)\s*$", parte)
+        if not m:
+            continue
+        descripcion = re.sub(r"[^\w ]", "", m.group(1)).strip() or "Archivos"
+        patrones = [p for p in re.split(r"[;\s,]+", m.group(2)) if p]
+        if patrones:
+            tipos.append(f"{descripcion} ({';'.join(patrones)})")
+    return tuple(tipos)
+
+
+class QFileDialog:
+    """Sustituto de PyQt5.QFileDialog con los diálogos nativos de pywebview. Devuelve lo mismo que Qt:
+    getOpenFileName/getSaveFileName -> (ruta, filtro) y getExistingDirectory -> ruta ('' si se cancela)."""
+
+    @staticmethod
+    def _dialogo(modo, directorio="", filtro="", nombre_guardar=""):
+        ventana = _Puente.ventana
+        if ventana is None or webview is None:
+            return ""
+        try:
+            tipo = {"abrir": webview.FileDialog.OPEN, "guardar": webview.FileDialog.SAVE,
+                    "carpeta": webview.FileDialog.FOLDER}[modo] if hasattr(webview, "FileDialog") else \
+                {"abrir": webview.OPEN_DIALOG, "guardar": webview.SAVE_DIALOG, "carpeta": webview.FOLDER_DIALOG}[modo]
+        except Exception:
+            return ""
+        argumentos = {"directory": directorio or ""}
+        if modo != "carpeta":
+            tipos = _filtros_pywebview(filtro)
+            if tipos:
+                argumentos["file_types"] = tipos
+        if modo == "guardar" and nombre_guardar:
+            argumentos["save_filename"] = nombre_guardar
+        try:
+            resultado = ventana.create_file_dialog(tipo, **argumentos)
+        except Exception:
+            traceback.print_exc()
+            return ""
+        if not resultado:
+            return ""
+        if isinstance(resultado, (list, tuple)):
+            resultado = resultado[0]
+        return str(resultado)
+
+    @staticmethod
+    def getOpenFileName(parent=None, caption="", directory="", filter="", *args, **kwargs):
+        return QFileDialog._dialogo("abrir", directory, filter), ""
+
+    @staticmethod
+    def getSaveFileName(parent=None, caption="", directory="", filter="", *args, **kwargs):
+        carpeta, nombre = (os.path.split(directory) if directory and not os.path.isdir(directory) else (directory or "", ""))
+        return QFileDialog._dialogo("guardar", carpeta, filter, nombre), ""
+
+    @staticmethod
+    def getExistingDirectory(parent=None, caption="", directory="", *args, **kwargs):
+        return QFileDialog._dialogo("carpeta", directory)
+
+
+class _Widget:
+    """Botón/etiqueta de la página. Guarda su estado (para consultarlo desde Python) y lo refleja en el HTML."""
+
+    def __init__(self, nombre, habilitado=True, texto="", oculto=False):
+        self._nombre, self._habilitado, self._texto, self._oculto = nombre, habilitado, texto, oculto
+
+    def setEnabled(self, valor):
+        self._habilitado = bool(valor)
+        _Puente.llamar("setEnabled", self._nombre, self._habilitado)
+
+    def isEnabled(self):
+        return self._habilitado
+
+    def setText(self, texto):
+        self._texto = str(texto)
+        _Puente.llamar("setText", self._nombre, self._texto)
+
+    def text(self):
+        return self._texto
+
+    def clear(self):
+        self.setText("")
+
+    def setStyleSheet(self, *args, **kwargs):
+        pass
+
+    def show(self):
+        self._oculto = False
+        _Puente.llamar("setVisible", self._nombre, True)
+
+    def hide(self):
+        self._oculto = True
+        _Puente.llamar("setVisible", self._nombre, False)
+
+    def isHidden(self):
+        return self._oculto
+
+
+# Botón de la página -> método de MyApp que ejecuta
+ACCIONES_BOTONES = {
+    "Reportes": "LoadReport", "PlanPerf": "LoadPlan", "CtrlProceso": "LoadProc", "Topografia": "LoadTopo",
+    "CurvaS": "PlotS", "Plano": "PlotPlano", "Dashboard": "PlotDash", "Desviacion": "LoadDesv",
+    "GrafDesv": "PlotDesv", "FileLab": "ImportLab", "PlotLab": "PlotearLab", "Paradas": "PlotParadas",
+    "WordReport": "GenerateWordReport", "FileAlmacen": "LoadAlmacen", "PlotAlmacenBtn": "PlotAlmacen",
+    "CarpetaPlan": "LoadCarpetaPlan", "GenerarPlan": "PlanificarPerforacion", "PlantillaPlan": "ExportarPlantillaPlan",
+    "CargarPlanManual": "CargarPlanManualExcel",
+}
+BOTONES_INICIALMENTE_DESHABILITADOS = (
+    "PlanPerf", "CtrlProceso", "CurvaS", "Plano", "Dashboard", "GrafDesv", "FileLab", "PlotLab", "Paradas",
+    "WordReport", "PlotAlmacenBtn", "GenerarPlan", "PlantillaPlan", "CargarPlanManual")
+
+_PAGINA_FIGURA = """<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
+<link rel="stylesheet" href="__PREFIX__/_static/css/page.css" type="text/css">
+<link rel="stylesheet" href="__PREFIX__/_static/css/boilerplate.css" type="text/css">
+<link rel="stylesheet" href="__PREFIX__/_static/css/fbm.css" type="text/css">
+<link rel="stylesheet" href="__PREFIX__/_static/css/mpl.css" type="text/css">
+<script src="__PREFIX__/_static/js/mpl_tornado.js"></script><script src="__PREFIX__/js/mpl.js"></script>
+<style>html,body{margin:0;background:#fff;overflow:hidden}#figure{margin:0}</style>
+<script>
+function mpl_ondownload(figure, format){ try{ pywebview.api.guardar_figura(__FIG__, format); }catch(e){ window.open(figure.id ? '__PREFIX__/' + __FIG__ + '/download.' + format : '#', '_blank'); } }
+document.addEventListener('DOMContentLoaded', function(){
+  var ws_type = mpl.get_websocket_type();
+  var websocket = new ws_type("__WS__" + __FIG__ + "/ws");
+  var fig = new mpl.figure(__FIG__, websocket, mpl_ondownload, document.getElementById('figure'));
+  function ajustar(){
+    var barra = fig.root.querySelector('.mpl-toolbar'); var alto_barra = barra ? barra.offsetHeight : 40;
+    fig.canvas_div.style.width = Math.max(300, window.innerWidth - 4) + 'px';
+    fig.canvas_div.style.height = Math.max(200, window.innerHeight - alto_barra - 8) + 'px';
+  }
+  window.addEventListener('resize', ajustar); setTimeout(ajustar, 300); setTimeout(ajustar, 1200);
+});
+</script><title>Gráfico</title></head><body><div id="mpl-warnings" class="mpl-warnings"></div><div id="figure"></div></body></html>"""
+
+
+class _Figuras:
+    """Servidor WebAgg de matplotlib (en un hilo) + ventanas pywebview, una por figura."""
+    puerto = None
+    abiertas = set()
+    _iniciando = threading.Lock()
+
+    @classmethod
+    def iniciar_servidor(cls):
+        with cls._iniciando:
+            if cls.puerto:
+                return cls.puerto
+            import asyncio
+            import matplotlib as mpl
+            import tornado.ioloop
+            from matplotlib.backends.backend_webagg import WebAggApplication
+            from matplotlib._pylab_helpers import Gcf
+            mpl.rcParams['webagg.open_in_browser'] = False
+            mpl.rcParams['webagg.address'] = '127.0.0.1'
+            mpl.rcParams['webagg.port'] = 8988
+            mpl.rcParams['webagg.port_retries'] = 60
+
+            def pagina(self, fignum):
+                fignum = int(fignum)
+                if Gcf.get_fig_manager(fignum) is None:
+                    self.set_status(404)
+                    self.finish("La figura ya fue cerrada.")
+                    return
+                html = (_PAGINA_FIGURA.replace("__PREFIX__", self.url_prefix).replace("__FIG__", str(fignum))
+                        .replace("__WS__", f"ws://{self.request.host}{self.url_prefix}/"))
+                self.finish(html)
+            WebAggApplication.SingleFigurePage.get = pagina
+            listo = threading.Event()
+
+            def servir():
+                asyncio.set_event_loop(asyncio.new_event_loop())
+                WebAggApplication.initialize()
+                cls.puerto = WebAggApplication.port
+                listo.set()
+                tornado.ioloop.IOLoop.current().start()
+            threading.Thread(target=servir, daemon=True, name="webagg").start()
+            listo.wait(15)
+            return cls.puerto
+
+    @classmethod
+    def cerrar(cls, numero):
+        cls.abiertas.discard(numero)
+        try:
+            plt.close(numero)
+        except Exception:
+            pass
+
+
+def _mostrar_figuras_web(*args, **kwargs):
+    """Reemplazo de plt.show(): abre cada figura nueva en una ventana pywebview y espera a que se cierren todas
+    (igual que plt.show() bloqueante: el código que sigue se ejecuta recién al cerrarlas). Mientras espera libera el
+    bloqueo de botones para poder usar otras funciones de la app."""
+    if webview is None or _Puente.ventana is None:
+        return
+    nuevas = [n for n in plt.get_fignums() if n not in _Figuras.abiertas]
+    if not nuevas:
+        return
+    puerto = _Figuras.iniciar_servidor()
+    esperas = []
+    for n in nuevas:
+        fig = plt.figure(n)
+        titulo = (fig._suptitle.get_text() if getattr(fig, "_suptitle", None) is not None else "") or \
+                 (fig.axes[0].get_title() if fig.axes else "") or f"Gráfico {n}"
+        ancho, alto = (fig.get_size_inches() * fig.dpi)
+        ev = threading.Event()
+        _Figuras.abiertas.add(n)
+        ventana = webview.create_window(
+            titulo.replace("\n", " ")[:90], url=f"http://127.0.0.1:{puerto}/{n}",
+            width=int(min(1500, max(700, ancho + 40))), height=int(min(950, max(500, alto + 110))), min_size=(500, 350))
+
+        def al_cerrar(n=n, ev=ev):
+            _Figuras.cerrar(n)
+            ev.set()
+        ventana.events.closed += al_cerrar
+        esperas.append(ev)
+    liberado = False
+    try:
+        _Puente.bloqueo.release()
+        liberado = True
+    except RuntimeError:
+        pass
+    try:
+        for ev in esperas:
+            ev.wait()
+    finally:
+        if liberado:
+            _Puente.bloqueo.acquire()
+
+
 try:
     from docx import Document
     from docx.shared import Inches
@@ -46,6 +396,7 @@ except ImportError:
 # Licencia / vigencia de la versión: si se abre después de esta fecha, el aplicativo avisa que
 # faltan componentes y se cierra (hay que entregar una versión actualizada).
 FECHA_LICENCIA = datetime(2027, 12, 31).date()
+VERSION_APP = "2.0 (interfaz pywebview)"
 
 # Las observaciones con fecha de referencia hasta este día (incluido) ya fueron pagadas: no se pueden corregir y se
 # dejan solo como registro en la última hoja del revision_*.xlsx ('Obs Pagadas ...').
@@ -369,60 +720,30 @@ CATEGORIAS_NO_CARGABLES_PARADAS = [
 ]
 
 
-qtCreatorFile = "U45x.ui"
-Ui_MainWindow, QtBaseClass = uic.loadUiType(qtCreatorFile)
-class MyApp(QMainWindow, Ui_MainWindow):
+class MyApp:
+    """Lógica de la aplicación. La interfaz (botones, mensajes y observaciones) está en interfaz_web/index.html y se
+    maneja desde Api; aquí los botones y etiquetas son objetos _Widget que reflejan su estado en la página."""
+
     def __init__(self):
-        
-        QtWidgets.QMainWindow.__init__(self)
-        Ui_MainWindow.__init__(self)
-        self.setupUi(self)
-        self.PlanPerf.setEnabled(False)
-        self.CtrlProceso.setEnabled(False)
-        self.CurvaS.setEnabled(False)
-        self.Plano.setEnabled(False)
-        self.Dashboard.setEnabled(False)
-        self.GrafDesv.setEnabled(False)
-        self.FileLab.setEnabled(False)
-        self.PlotLab.setEnabled(False)
-        self.Paradas.setEnabled(False)
-        self.WordReport.setEnabled(False)
-        self.PlotAlmacenBtn.setEnabled(False)
-        self.GenerarPlan.setEnabled(False)
-        self.PlantillaPlan.setEnabled(False)
-        self.CargarPlanManual.setEnabled(False)
-        self.Reportes.clicked.connect(self.LoadReport)
-        self.PlanPerf.clicked.connect(self.LoadPlan)
-        self.CtrlProceso.clicked.connect(self.LoadProc)
-        self.Topografia.clicked.connect(self.LoadTopo)
-        self.CurvaS.clicked.connect(self.PlotS)
-        self.Plano.clicked.connect(self.PlotPlano)
-        self.Dashboard.clicked.connect(self.PlotDash)
-        self.Desviacion.clicked.connect(self.LoadDesv)
-        self.GrafDesv.clicked.connect(self.PlotDesv)
-        self.about.clicked.connect(self.toggle_text)
-        self.FileLab.clicked.connect(self.ImportLab)
-        self.PlotLab.clicked.connect(self.PlotearLab)
-        self.Paradas.clicked.connect(self.PlotParadas)
-        self.WordReport.clicked.connect(self.GenerateWordReport)
-        self.FileAlmacen.clicked.connect(self.LoadAlmacen)
-        self.PlotAlmacenBtn.clicked.connect(self.PlotAlmacen)
-        self.CarpetaPlan.clicked.connect(self.LoadCarpetaPlan)
-        self.GenerarPlan.clicked.connect(self.PlanificarPerforacion)
-        self.PlantillaPlan.clicked.connect(self.ExportarPlantillaPlan)
-        self.CargarPlanManual.clicked.connect(self.CargarPlanManualExcel)
-        self.Mensajes.setStyleSheet("color: blue; font-weight: bold;")
+        self._widgets = {n: _Widget(n, habilitado=n not in BOTONES_INICIALMENTE_DESHABILITADOS) for n in ACCIONES_BOTONES}
+        for nombre, widget in self._widgets.items():
+            setattr(self, nombre, widget)
+        self.Mensajes = _Widget("Mensajes")
+        self.aboutlabel = _Widget("aboutlabel", oculto=True)
         self.errores_carga = []  # Errores detectados al leer los Excel de reportes (LoadReport)
         self.diferencias_brocas = pd.DataFrame()  # Turnos con avance distinto del total de su tabla de brocas
         self.categorias_paradas_no_reconocidas = []  # Etiquetas de paradas sin categoría conocida
 
+    def verificar_licencia(self):
+        """False (y avisa) si la licencia / versión instalada ya venció."""
         if datetime.now().date() > FECHA_LICENCIA:
             QMessageBox.warning(self, "Faltan componentes",
                                 "Faltan componentes para ejecutar DRILLTRACKING.\n\n"
                                 f"La licencia / versión instalada venció el {FECHA_LICENCIA:%d/%m/%Y}.\n"
                                 "Solicite la actualización del aplicativo.")
-            sys.exit()
-            
+            return False
+        return True
+
     def _compute_machine_lifecycle(self):
         """Determina el inicio y fin de operación de cada máquina.
 
@@ -4912,7 +5233,7 @@ class MyApp(QMainWindow, Ui_MainWindow):
                 ref = fecha
             if ref is None and sondaje and sondaje in ultima_hoja_sondaje.index and tipo != 'PERFORANDO_SIN_REPORTES':
                 ref = ultima_hoja_sondaje[sondaje]
-            obs.append({'_ref': pd.Timestamp(ref).date() if ref is not None and not pd.isna(ref) else None,'Prioridad': prioridad, 'Tipo': tipo, 'Nivel': nivel, 'Maquina': maquina, 'Plataforma': plataforma,
+            obs.append({'_ref': pd.Timestamp(ref).date() if ref is not None and not pd.isna(ref) else None, '_archivo': archivo,'Prioridad': prioridad, 'Tipo': tipo, 'Nivel': nivel, 'Maquina': maquina, 'Plataforma': plataforma,
                         'Sondaje': sondaje, 'Archivo': str(archivo)[9:] if len(str(archivo)) > 9 and str(archivo)[8] == '-' else archivo,
                         'Hoja': hoja, 'Fecha': fecha.date() if isinstance(fecha, pd.Timestamp) else fecha,
                         'Valor': valor, 'Metros': metros, 'Detalle': detalle, 'Que_Revisar': TIPOS_OBSERVACION[tipo][1]})
@@ -5071,15 +5392,18 @@ class MyApp(QMainWindow, Ui_MainWindow):
 
         columnas = ['Prioridad', 'Tipo', 'Nivel', 'Maquina', 'Plataforma', 'Sondaje', 'Archivo', 'Hoja', 'Fecha', 'Valor', 'Metros',
                     'Detalle', 'Que_Revisar']
-        todas = pd.DataFrame(obs, columns=['_ref'] + columnas)
+        todas = pd.DataFrame(obs, columns=['_ref', '_archivo'] + columnas)
         orden = {'Alta': 0, 'Media': 1, 'Baja': 2}
         todas['_o'] = todas['Prioridad'].map(orden)
         todas = todas.sort_values(['_o', 'Tipo', 'Maquina', 'Fecha'], na_position='last').drop(columns='_o').reset_index(drop=True)
         # Ya pagadas (fecha de referencia <= FECHA_CIERRE_PAGOS): no se pueden corregir, solo se dejan registradas.
         pagada = pd.Series([d is not None and not pd.isna(d) and d <= FECHA_CIERRE_PAGOS for d in todas['_ref']],
                            index=todas.index, dtype=bool)
-        archivadas = todas.loc[pagada].drop(columns='_ref').reset_index(drop=True)
-        detalle = todas.loc[~pagada].drop(columns='_ref').reset_index(drop=True)
+        archivadas = todas.loc[pagada].drop(columns=['_ref', '_archivo']).reset_index(drop=True)
+        detalle = todas.loc[~pagada].drop(columns=['_ref', '_archivo']).reset_index(drop=True)
+        # Caché para la interfaz (lista de observaciones y comparación al hacer clic: ver obs_listar / obs_comparacion)
+        self._obs_cache = {'todas': todas.assign(Pagada=pagada.values).reset_index(drop=True), 'df': df, 'corte': corte,
+                           'conciliacion': conciliacion, 'validacion': validacion}
         filas = []
         for tipo, g in detalle.groupby('Tipo'):
             filas.append({'Prioridad': min(g['Prioridad'], key=lambda p: orden[p]), 'Tipo': tipo, 'Cantidad': len(g),
@@ -5092,6 +5416,436 @@ class MyApp(QMainWindow, Ui_MainWindow):
             resumen['_o'] = resumen['Prioridad'].map(orden)
             resumen = resumen.sort_values(['_o', 'Cantidad'], ascending=[True, False]).drop(columns='_o').reset_index(drop=True)
         return resumen, detalle, archivadas
+
+    # ------------------------------------------------------------------------------------------------------------------
+    # Interfaz web: observaciones, comparaciones y panel visual (los usa Api; devuelven solo datos simples -> JSON)
+    # ------------------------------------------------------------------------------------------------------------------
+    COLORES_SERIES = ["#2f6fb0", "#e0803a", "#3a9a5b", "#b5483f", "#7e5bb0", "#4aa3b5", "#a08a2c", "#777777"]
+
+    @staticmethod
+    def _n(v, nd=2):
+        """Número redondeado o None (NaN/vacío)."""
+        try:
+            if v is None or (not isinstance(v, str) and pd.isna(v)):
+                return None
+            return round(float(v), nd)
+        except (TypeError, ValueError):
+            return v
+
+    @staticmethod
+    def _f(v):
+        """Fecha como dd/mm/aaaa ('' si no hay)."""
+        try:
+            if v is None or pd.isna(v):
+                return ""
+            return pd.Timestamp(v).strftime("%d/%m/%Y")
+        except Exception:
+            return str(v)
+
+    @staticmethod
+    def _bloque_kv(titulo, pares, nota=None):
+        return {'tipo': 'kv', 'titulo': titulo, 'filas': [[k, v] for k, v in pares], 'nota': nota}
+
+    @staticmethod
+    def _bloque_tabla(titulo, columnas, filas, resaltar=None, nota=None):
+        return {'tipo': 'tabla', 'titulo': titulo, 'columnas': columnas, 'filas': filas, 'resaltar': list(resaltar or []), 'nota': nota}
+
+    @staticmethod
+    def _bloque_comparar(titulo, filas, col_a="Reporte", col_b="Referencia", nota=None):
+        """filas: (concepto, a, b[, tolerancia]) -> se agrega la diferencia y si coincide ('ok') o no ('dif')."""
+        salida = []
+        for fila in filas:
+            concepto, a, b = fila[0], fila[1], fila[2]
+            tol = fila[3] if len(fila) > 3 else 0.05
+            dif, estado = None, 'info'
+            if isinstance(a, (int, float)) and isinstance(b, (int, float)) and a is not None and b is not None:
+                dif = round(a - b, 2)
+                estado = 'ok' if abs(dif) <= tol else 'dif'
+            elif isinstance(a, str) and isinstance(b, str) and a and b:
+                estado = 'ok' if a == b else 'dif'
+            salida.append([concepto, a, b, dif, estado])
+        return {'tipo': 'comparar', 'titulo': titulo, 'col_a': col_a, 'col_b': col_b, 'filas': salida, 'nota': nota}
+
+    def _bloque_grafico(self, titulo, tipo_grafico, etiquetas, series, refs=None, unidad="m", nota=None):
+        """tipo_grafico: 'barras' (agrupadas), 'apiladas', 'lineas' o 'barras_h'. El dibujo lo hace la página (SVG)."""
+        for i, s_ in enumerate(series):
+            s_.setdefault('color', self.COLORES_SERIES[i % len(self.COLORES_SERIES)])
+        return {'tipo': 'grafico', 'titulo': titulo, 'kind': tipo_grafico, 'etiquetas': etiquetas, 'series': series,
+                'refs': list(refs or []), 'unidad': unidad, 'nota': nota}
+
+    @staticmethod
+    def _orden_turno(t):
+        return 0 if str(t).upper().replace('Í', 'I').strip().startswith('DIA') else 1
+
+    def _obs_df(self):
+        """Reportes ordenados por máquina/fecha/turno (los de la última carga de observaciones)."""
+        c = getattr(self, '_obs_cache', None)
+        if not c:
+            return None
+        d = c['df'].copy()
+        d['_t'] = d['Turno'].map(self._orden_turno)
+        return d.sort_values(['Maquina', 'Fecha', '_t']).reset_index(drop=True)
+
+    def obs_conteo(self):
+        c = getattr(self, '_obs_cache', None)
+        if not c or c['todas'].empty:
+            return {'total': 0, 'alta': 0, 'media': 0, 'baja': 0, 'pagadas': 0}
+        t = c['todas']
+        v = t[~t['Pagada']]
+        return {'total': int(len(v)), 'alta': int((v['Prioridad'] == 'Alta').sum()), 'media': int((v['Prioridad'] == 'Media').sum()),
+                'baja': int((v['Prioridad'] == 'Baja').sum()), 'pagadas': int(t['Pagada'].sum())}
+
+    def obs_listar(self):
+        """Todas las observaciones (vigentes y ya pagadas) para la tabla de la página; `id` abre su comparación."""
+        c = getattr(self, '_obs_cache', None)
+        if not c:
+            return {'conteo': self.obs_conteo(), 'filas': [], 'tipos': {}, 'corte': ''}
+        t = c['todas']
+        filas = []
+        for i, r in enumerate(t.itertuples(index=False)):
+            filas.append({'id': i, 'prioridad': r.Prioridad, 'tipo': r.Tipo, 'nivel': r.Nivel, 'maquina': r.Maquina or "",
+                          'plataforma': r.Plataforma or "", 'sondaje': r.Sondaje or "", 'hoja': str(r.Hoja or "").strip(),
+                          'fecha': self._f(r.Fecha), 'metros': self._n(r.Metros), 'detalle': r.Detalle, 'pagada': bool(r.Pagada)})
+        tipos = {k: {'detecta': v[0], 'corregir': v[1]} for k, v in TIPOS_OBSERVACION.items()}
+        return {'conteo': self.obs_conteo(), 'filas': filas, 'tipos': tipos, 'corte': self._f(c['corte']),
+                'cierre_pagos': self._f(FECHA_CIERRE_PAGOS)}
+
+    # ---- comparaciones ------------------------------------------------------------------------------------------------
+    def obs_comparacion(self, i):
+        c = getattr(self, '_obs_cache', None)
+        if not c:
+            return {'error': "Cargue los reportes para generar observaciones."}
+        r = c['todas'].iloc[i]
+        tipo = r['Tipo']
+        d = self._obs_df()
+        salida = {'id': int(i), 'tipo': tipo, 'prioridad': r['Prioridad'], 'nivel': r['Nivel'], 'maquina': r['Maquina'] or "",
+                  'sondaje': r['Sondaje'] or "", 'plataforma': r['Plataforma'] or "", 'fecha': self._f(r['Fecha']),
+                  'detalle': r['Detalle'], 'que_detecta': TIPOS_OBSERVACION[tipo][0], 'que_revisar': r['Que_Revisar'],
+                  'pagada': bool(r['Pagada']), 'bloques': [], 'acciones': []}
+        hoja_tipos = ('HORAS_MAYOR_12', 'HORAS_MENOR_12', 'AVANCE_SIN_HORAS', 'AVANCE_VS_BROCAS', 'HOJA_DUPLICADA',
+                      'SONDAJE_VACIO', 'SONDAJE_FORMATO', 'AVANCE_ATIPICO')
+        almacen_tipos = ('DIAS_SIN_REPORTE', 'DIA_UNA_HOJA', 'ALMACEN_DIFERENCIA')
+        sondaje_tipos = ('CONTROL_VS_REPORTES', 'EJECUTADO_SIN_METROS', 'EJECUTADO_SIN_FIN', 'FECHAS_CONTROL', 'SOBRE_LENGTH',
+                         'SONDAJE_NO_EN_CONTROL', 'PERFORANDO_SIN_REPORTES')
+        if tipo in hoja_tipos:
+            fila = d[(d['Archivo'] == r['_archivo']) & (d['Hoja'] == r['Hoja'])]
+            if fila.empty:
+                salida['bloques'].append(self._bloque_kv("Hoja", [("Aviso", "No se encontró la hoja en los reportes cargados.")]))
+            else:
+                salida['bloques'] += self._comparacion_hoja(tipo, fila.iloc[0], d, c)
+            salida['acciones'] = [{'texto': 'Paradas / Eficiencia', 'boton': 'Paradas'}] if tipo.startswith('HORAS') else \
+                                 [{'texto': 'Avance metros x Día', 'boton': 'Dashboard'}]
+        elif tipo in almacen_tipos:
+            salida['bloques'] += self._comparacion_almacen(tipo, r, d, c)
+            salida['acciones'] = [{'texto': 'Avance Almacén', 'boton': 'PlotAlmacenBtn'}]
+        elif tipo == 'CORTE_DESIGUAL':
+            salida['bloques'] += self._comparacion_corte(r, d, c)
+            salida['acciones'] = [{'texto': 'Curva S', 'boton': 'CurvaS'}]
+        elif tipo in sondaje_tipos:
+            salida['bloques'] += self._comparacion_sondaje(tipo, r, d, c)
+            salida['acciones'] = [{'texto': 'Vista en Planta', 'boton': 'Plano'}]
+        return salida
+
+    def _kv_hoja(self, f):
+        return self._bloque_kv("Hoja de reporte", [
+            ("Archivo", str(f['Archivo'])), ("Hoja", str(f['Hoja']).strip()), ("Máquina", f['Maquina']), ("Fecha", self._f(f['Fecha'])),
+            ("Sondaje (G4)", "" if pd.isna(f['Sondaje']) else str(f['Sondaje'])),
+            ("Plataforma (A10)", "" if pd.isna(f.get('Plataforma Hoja')) else str(f.get('Plataforma Hoja')).strip()),
+            ("Profundidad programada (G10)", self._n(f['Profundidad Programada'])), ("Avance del turno (G9)", self._n(f['Avance Turno'])),
+            ("Horas perforación normal (U14)", self._n(f['Horas Perforacion Normal'], 1)),
+            ("Comentario del turno (O4)", "" if pd.isna(f['Comentario']) else str(f['Comentario']))])
+
+    def _tabla_vecinas(self, d, f, n=3):
+        g = d[d['Maquina'] == f['Maquina']].reset_index(drop=True)
+        pos = g.index[(g['Archivo'] == f['Archivo']) & (g['Hoja'] == f['Hoja'])]
+        if len(pos) == 0:
+            return None
+        p = int(pos[0])
+        ventana = g.iloc[max(0, p - n):p + n + 1]
+        columnas, filas = self._tabla_hojas_simple(ventana)
+        return self._bloque_tabla(f"Hojas vecinas de {f['Maquina']} (±{n} turnos)", columnas, filas, resaltar=[p - max(0, p - n)])
+
+    def _tabla_hojas_simple(self, g):
+        columnas = ['Fecha', 'Hoja', 'Sondaje', 'Plataforma (A10)', 'Prof. prog. (m)', 'Avance (m)', 'H. perf. normal', 'H. cargables', 'H. no cargables']
+        filas = []
+        for _, x in g.iterrows():
+            filas.append([self._f(x['Fecha']), str(x['Hoja']).strip(), "" if pd.isna(x['Sondaje']) else str(x['Sondaje']),
+                          "" if pd.isna(x.get('Plataforma Hoja')) else str(x.get('Plataforma Hoja')).strip(),
+                          self._n(x['Profundidad Programada']), self._n(x['Avance Turno']), self._n(x['Horas Perforacion Normal'], 1),
+                          self._n(x['Horas Paradas'], 1), self._n(x['Horas Operativas'], 1)])
+        return columnas, filas
+
+    def _comparacion_hoja(self, tipo, f, d, c):
+        bloques = [self._kv_hoja(f)]
+        if tipo in ('HORAS_MAYOR_12', 'HORAS_MENOR_12', 'AVANCE_SIN_HORAS'):
+            q = float(f['Horas Paradas']) if pd.notna(f['Horas Paradas']) else 0.0
+            u = float(f['Horas Operativas']) if pd.notna(f['Horas Operativas']) else 0.0
+            pn = float(f['Horas Perforacion Normal']) if pd.notna(f['Horas Perforacion Normal']) else 0.0
+            det_no = f['Detalle_No_Cargables'] if isinstance(f['Detalle_No_Cargables'], dict) else {}
+            det_si = f['Detalle_Cargables'] if isinstance(f['Detalle_Cargables'], dict) else {}
+            suma_det_no = round(sum(v for v in det_no.values() if pd.notna(v)), 2)
+            suma_det_si = round(sum(v for v in det_si.values() if pd.notna(v)), 2)
+            u38 = self._n(f.get('Horas U38 Original'))
+            filas = [("Horas del turno: cargables + no cargables", round(q + u, 2), 12.0, 0.6),
+                     ("Total horas cargables (Q) vs suma de su detalle", round(q, 2), suma_det_si),
+                     ("Total horas no cargables vs suma de su detalle (U14 + filas)", round(u, 2), round(suma_det_no, 2))]
+            if tipo == 'AVANCE_SIN_HORAS':
+                filas = [("Avance del turno (G9) vs horas de perforación normal (U14)", self._n(f['Avance Turno']), self._n(pn, 1), 0)] + filas
+            bloques.append(self._bloque_comparar("Horas del turno vs 12 h", filas, col_a="En la hoja", col_b="Esperado",
+                nota=f"TOTAL HORAS (U38) escrito en la hoja: {u38}. " + ("Esta hoja usa la plantilla nueva (U38 ya incluye las cargables)." if bool(f.get('U38 Incluye Cargables')) else "")))
+            etiquetas = [k for k, v in det_si.items() if pd.notna(v) and v > 0] + [k for k, v in det_no.items() if pd.notna(v) and v > 0]
+            valores = [det_si[k] for k in det_si if pd.notna(det_si[k]) and det_si[k] > 0] + [det_no[k] for k in det_no if pd.notna(det_no[k]) and det_no[k] > 0]
+            if etiquetas:
+                bloques.append(self._bloque_grafico("Horas por categoría de la hoja", 'barras_h', etiquetas,
+                    [{'nombre': 'Horas', 'valores': [round(v, 2) for v in valores]}], refs=[], unidad="h",
+                    nota=f"Suma = {round(sum(valores), 2)} h (turno de 12 h)."))
+        if tipo == 'AVANCE_VS_BROCAS':
+            brocas = f['Detalle_Brocas'] if isinstance(f['Detalle_Brocas'], list) else []
+            tricos = f['Detalle_Tricono'] if isinstance(f['Detalle_Tricono'], list) else []
+            filas_b, total_b = [], 0.0
+            for b in brocas:
+                m = sum(self._distribuir_en_buckets(b['desde'], b['hasta']).values())
+                total_b += m
+                filas_b.append(["Broca", b['diametro'], self._n(b['desde']), self._n(b['hasta']), self._n(m)])
+            for t_ in tricos:
+                m = t_['total'] if pd.notna(t_['total']) else ((t_['hasta'] - t_['desde']) if pd.notna(t_['desde']) and pd.notna(t_['hasta']) else 0)
+                total_b += m or 0
+                filas_b.append(["Tricono", t_['diametro'], self._n(t_['desde']), self._n(t_['hasta']), self._n(m)])
+            av = self._n(f['Avance Turno']) or 0.0
+            try:
+                dif = self._diferencias_avance_brocas()
+                causa = dif[(dif['Archivo'] == f['Archivo']) & (dif['Hoja'] == f['Hoja'])]['Causa']
+                causa = causa.iloc[0] if len(causa) else None
+            except Exception:
+                causa = None
+            bloques.append(self._bloque_comparar("Avance del turno vs tabla BROCAS/TRICONO", [
+                ("Metros", av, round(total_b, 2), TOLERANCIA_AVANCE_BROCAS_M)], col_a="Avance (G9)", col_b="Tabla de brocas", nota=causa))
+            bloques.append(self._bloque_grafico("Avance vs brocas", 'barras', ["Metros del turno"],
+                [{'nombre': "Avance G9", 'valores': [av]}, {'nombre': "Tabla de brocas", 'valores': [round(total_b, 2)]}], unidad="m"))
+            if filas_b:
+                bloques.append(self._bloque_tabla("Tabla BROCAS / TRICONO de la hoja", ["Tipo", "Diámetro", "Desde (m)", "Hasta (m)", "Metros"], filas_b))
+        if tipo == 'HOJA_DUPLICADA':
+            turno = self._orden_turno(f['Turno'])
+            g = d[(d['Maquina'] == f['Maquina']) & (d['Fecha'] == f['Fecha']) & (d['_t'] == turno)]
+            columnas, filas = self._tabla_hojas_simple(g)
+            bloques.append(self._bloque_tabla("Hojas de la misma máquina, fecha y turno", ['Archivo'] + columnas,
+                                              [[str(a)] + fila for a, fila in zip(g['Archivo'], filas)]))
+            if len(g) == 2:
+                a, b = g.iloc[0], g.iloc[1]
+                bloques.append(self._bloque_comparar("Comparación entre las dos hojas", [
+                    ("Avance (m)", self._n(a['Avance Turno']), self._n(b['Avance Turno'])),
+                    ("Horas cargables", self._n(a['Horas Paradas'], 1), self._n(b['Horas Paradas'], 1)),
+                    ("Horas no cargables", self._n(a['Horas Operativas'], 1), self._n(b['Horas Operativas'], 1)),
+                    ("Sondaje", str(a['Sondaje']), str(b['Sondaje']))], col_a=str(a['Hoja']).strip() + " (1)", col_b=str(b['Hoja']).strip() + " (2)"))
+        vecinas = self._tabla_vecinas(d, f)
+        if vecinas:
+            bloques.append(vecinas)
+        return bloques
+
+    def _comparacion_almacen(self, tipo, r, d, c):
+        maq = r['Maquina']
+        ini = pd.Timestamp(r['Fecha'])
+        dias = int(r['Valor']) if tipo == 'DIAS_SIN_REPORTE' and pd.notna(r['Valor']) else 1
+        fin = ini + pd.Timedelta(days=dias - 1)
+        v0, v1 = ini - pd.Timedelta(days=3), fin + pd.Timedelta(days=3)
+        g = d[(d['Maquina'] == maq) & (d['Fecha'] >= v0) & (d['Fecha'] <= v1)]
+        rep = g.groupby('Fecha')['Avance Turno'].sum()
+        nh = g.groupby('Fecha').size()
+        val = c.get('validacion')
+        almacen = None
+        if val is not None and not val.empty:
+            vv = val[(val['Maquina_Reportes'] == maq) & (val['Fecha'] >= v0) & (val['Fecha'] <= v1)]
+            almacen = vv.set_index('Fecha')['Metros_Almacen']
+        dias_rango = pd.date_range(v0, v1)
+        filas, resaltar, rep_serie, alm_serie = [], [], [], []
+        for k, dia in enumerate(dias_rango):
+            mr = float(rep.get(dia, 0.0))
+            ma = None if almacen is None else float(almacen.get(dia, 0.0))
+            filas.append([self._f(dia), int(nh.get(dia, 0)), round(mr, 2), None if ma is None else round(ma, 2),
+                          None if ma is None else round(ma - mr, 2)])
+            if ini <= dia <= fin:
+                resaltar.append(k)
+            rep_serie.append(round(mr, 2))
+            alm_serie.append(0.0 if ma is None else round(ma, 2))
+        bloques = []
+        tot_r = round(sum(rep_serie[k] for k in resaltar), 2)
+        tot_a = None if almacen is None else round(sum(alm_serie[k] for k in resaltar), 2)
+        bloques.append(self._bloque_comparar(f"{maq}: {self._f(ini)}" + (f" a {self._f(fin)}" if dias > 1 else ""), [
+            ("Metros del período observado", tot_r, tot_a if tot_a is not None else "Sin Excel de Almacén cargado"),
+            ("Hojas de reporte en el período", int(sum(filas[k][1] for k in resaltar)), dias * 2, 0)],
+            col_a="Reportes de turno", col_b="Almacén / esperado"))
+        series = [{'nombre': "Reportes", 'valores': rep_serie}]
+        if almacen is not None:
+            series.append({'nombre': "Almacén", 'valores': alm_serie})
+        bloques.append(self._bloque_grafico(f"Metros por día — {maq}", 'barras', [self._f(x)[:5] for x in dias_rango], series, unidad="m",
+                                            nota="Los días observados están resaltados en la tabla."))
+        bloques.append(self._bloque_tabla("Detalle por día (±3 días)", ["Fecha", "Hojas", "Metros reportes", "Metros Almacén", "Diferencia"], filas, resaltar=resaltar))
+        hojas_dia = g[(g['Fecha'] >= ini) & (g['Fecha'] <= fin)]
+        if len(hojas_dia):
+            columnas, fh = self._tabla_hojas_simple(hojas_dia.head(30))
+            bloques.append(self._bloque_tabla("Hojas del período", columnas, fh))
+        return bloques
+
+    def _comparacion_corte(self, r, d, c):
+        corte = pd.Timestamp(c['corte'])
+        ult = d.groupby('Maquina')['Fecha'].max().sort_values()
+        filas, resaltar = [], []
+        for k, (maq, f_) in enumerate(ult.items()):
+            retirada = re.sub(r"[^A-Z0-9]", "", str(maq).upper()) in MAQUINAS_RETIRADAS_SIN_CORTE
+            filas.append([maq, self._f(f_), int((corte - f_).days), "Salió de perforación (no se compara con el corte)" if retirada else
+                          ("Al día" if (corte - f_).days <= 3 else "Desfasada")])
+            if maq == r['Maquina']:
+                resaltar.append(k)
+        bloques = [self._bloque_comparar("Último reporte vs fecha de corte", [
+            ("Fecha (días desde el 01/01/2026)", int((pd.Timestamp(r['Fecha']) - pd.Timestamp('2026-01-01')).days), int((corte - pd.Timestamp('2026-01-01')).days), 0)],
+            col_a=f"Último reporte {r['Maquina']}", col_b=f"Corte {self._f(corte)}",
+            nota=f"{r['Detalle']}")]
+        bloques.append(self._bloque_grafico("Días de desfase por máquina", 'barras_h', [x[0] for x in filas],
+            [{'nombre': "Días de desfase", 'valores': [x[2] for x in filas]}], unidad="d"))
+        bloques.append(self._bloque_tabla("Último reporte por máquina", ["Máquina", "Último reporte", "Días de desfase", "Situación"], filas, resaltar=resaltar))
+        g = d[d['Maquina'] == r['Maquina']].tail(6)
+        columnas, fh = self._tabla_hojas_simple(g)
+        bloques.append(self._bloque_tabla(f"Últimas hojas de {r['Maquina']}", columnas, fh))
+        return bloques
+
+    def _comparacion_sondaje(self, tipo, r, d, c):
+        sond = str(r['Sondaje'] or "").strip()
+        bloques = []
+        conc = c.get('conciliacion')
+        ctrl = None
+        if conc is not None and sond:
+            det = conc[0]
+            m = det[det['Sondaje'].astype(str).str.strip() == sond]
+            ctrl = m.iloc[0] if len(m) else None
+        g = d[d['Sondaje'].astype(str).str.strip() == sond] if sond else d.iloc[0:0]
+        rep_total = round(float(g['Avance Turno'].fillna(0).sum()), 2) if len(g) else 0.0
+        avance = g[g['Avance Turno'] > 0]
+        if ctrl is not None:
+            largo = self._n(ctrl['LENGTH_Programado'])
+            ej = self._n(ctrl['PROF_EJECUTADA_Control'])
+            filas = [("Metros perforados", rep_total, ej, 0.1),
+                     ("Metros vs largo planeado (LENGTH)", rep_total, largo, 0.5)]
+            bd = getattr(self, 'BD_Union_total', None)
+            if bd is not None:
+                b = bd[bd['Sondaje'].astype(str).str.strip() == sond]
+                if len(b):
+                    i_, f_ = pd.to_datetime(b.iloc[0].get('INICIO.1'), errors='coerce'), pd.to_datetime(b.iloc[0].get('FIN.1'), errors='coerce')
+                    pa = avance['Fecha'].min() if len(avance) else pd.NaT
+                    ua = avance['Fecha'].max() if len(avance) else pd.NaT
+                    filas.append(("Inicio: primer avance (reportes) vs INICIO (Control)", self._f(pa), self._f(i_)))
+                    filas.append(("Fin: último avance (reportes) vs FIN (Control)", self._f(ua), self._f(f_)))
+            bloques.append(self._bloque_comparar(f"{sond} ({ctrl['Plataforma']}) — Reportes vs Control de Proceso", filas,
+                           col_a="Reportes de turno", col_b="Control de Proceso", nota=f"Estado en Control: {ctrl['Estado']}. {ctrl['Comentario']}"))
+            if len(g):
+                acum = g.groupby('Fecha')['Avance Turno'].sum().fillna(0).cumsum()
+                refs = [{'valor': largo, 'texto': f"LENGTH {largo} m"}] if largo else []
+                if ej is not None:
+                    refs.append({'valor': ej, 'texto': f"PROF. EJECUTADA {ej} m"})
+                bloques.append(self._bloque_grafico(f"Metros acumulados de {sond} según reportes", 'lineas',
+                    [self._f(x)[:5] for x in acum.index], [{'nombre': "Reportes (acumulado)", 'valores': [round(float(v), 2) for v in acum.values]}], refs=refs, unidad="m"))
+        else:
+            bloques.append(self._bloque_kv(sond or "Sondaje", [("Control de Proceso", "El sondaje no figura en el Control de Proceso cargado (o aún no se cargó)."),
+                                                         ("Metros en reportes", rep_total), ("Hojas en reportes", int(len(g)))]))
+        if len(g):
+            pm = g.groupby('Maquina').agg(h=('Hoja', 'count'), m=('Avance Turno', 'sum'), pi=('Fecha', 'min'), pf=('Fecha', 'max'),
+                                          pp=('Profundidad Programada', lambda s_: ", ".join(sorted({str(round(float(x), 1)) for x in s_.dropna()}))))
+            bloques.append(self._bloque_tabla("Metros por máquina", ["Máquina", "Hojas", "Metros", "Primera hoja", "Última hoja", "Prof. programada en la hoja (m)"],
+                [[k, int(v.h), self._n(v.m), self._f(v.pi), self._f(v.pf), v.pp] for k, v in pm.iterrows()]))
+            largo = self._n(ctrl['LENGTH_Programado']) if ctrl is not None else None
+            gg = g.sort_values(['Fecha', '_t']).tail(40)
+            columnas, filas_h = self._tabla_hojas_simple(gg)
+            res = [k for k, (_, x) in enumerate(gg.iterrows()) if largo and pd.notna(x['Profundidad Programada']) and abs(float(x['Profundidad Programada']) - largo) > 0.6]
+            bloques.append(self._bloque_tabla("Hojas del sondaje (últimas 40)", columnas, filas_h, resaltar=res,
+                nota="Resaltadas: la profundidad programada de la hoja no coincide con el LENGTH del Control (posible sondaje mal rotulado)." if res else None))
+        return bloques
+
+    # ---- panel visual / revisión de reportes -------------------------------------------------------------------------------
+    def panel_datos(self, dias=75):
+        """Datos del panel: KPIs, metros por día por máquina y mapa Máquina x Día (hojas, metros y observaciones)."""
+        if not hasattr(self, 'df') or self.df is None or self.df.empty:
+            return {'vacio': True}
+        df = self.df.copy()
+        df['Fecha'] = pd.to_datetime(df['Fecha']).dt.normalize()
+        fin = df['Fecha'].max()
+        ini = max(df['Fecha'].min(), fin - pd.Timedelta(days=dias - 1))
+        dias_idx = pd.date_range(ini, fin)
+        maquinas = sorted(df['Maquina'].dropna().astype(str).unique())
+        met = df.groupby(['Maquina', 'Fecha'])['Avance Turno'].sum()
+        hojas = df.groupby(['Maquina', 'Fecha']).size()
+        c = getattr(self, '_obs_cache', None)
+        obs_mapa = {}
+        if c:
+            t = c['todas']
+            for i, r in enumerate(t.itertuples(index=False)):
+                if r.Nivel not in ('Hoja', 'Máquina') or not r.Maquina or r.Fecha is None or pd.isna(r.Fecha):
+                    continue
+                f0 = pd.Timestamp(r.Fecha)
+                f1 = f0 + pd.Timedelta(days=int(r.Valor) - 1) if (r.Tipo == 'DIAS_SIN_REPORTE' and pd.notna(r.Valor)) else f0
+                if r.Tipo == 'CORTE_DESIGUAL':
+                    f0 = f1 = f0
+                for dia in pd.date_range(f0, f1):
+                    obs_mapa.setdefault((r.Maquina, dia), []).append((i, r.Prioridad, bool(r.Pagada)))
+        valores, nhojas, nobs, prio = [], [], [], []
+        orden = {'Alta': 0, 'Media': 1, 'Baja': 2}
+        for m in maquinas:
+            vm, hm, om, pm = [], [], [], []
+            for dia in dias_idx:
+                vm.append(self._n(met.get((m, dia))) if (m, dia) in met.index else None)
+                hm.append(int(hojas.get((m, dia), 0)))
+                lista = [o for o in obs_mapa.get((m, dia), []) if not o[2]]
+                om.append(len(lista))
+                pm.append(min((o[1] for o in lista), key=lambda p_: orden[p_]) if lista else "")
+            valores.append(vm); nhojas.append(hm); nobs.append(om); prio.append(pm)
+        diario = df[df['Fecha'] >= ini].groupby(['Fecha', 'Maquina'])['Avance Turno'].sum().unstack(fill_value=0).reindex(dias_idx, fill_value=0)
+        tal = None
+        try:
+            tal = self._resumen_taladros()
+        except Exception:
+            tal = None
+        meta = META_TOTAL_PROYECTO if 'META_TOTAL_PROYECTO' in globals() else None
+        total = float(df['Avance Turno'].fillna(0).sum())
+        return {
+            'vacio': False, 'corte': self._f(fin), 'desde': self._f(ini),
+            'kpis': {'metros': round(total, 1), 'meta': meta, 'pct_meta': None if not meta else round(total / meta * 100, 1),
+                     'hojas': int(len(df)), 'maquinas': len(maquinas),
+                     'taladros_perforados': None if tal is None else tal[0], 'taladros_planeados': None if tal is None else tal[1],
+                     'obs': self.obs_conteo()},
+            'dias': [self._f(x) for x in dias_idx], 'maquinas': maquinas, 'metros': valores, 'hojas': nhojas, 'obs': nobs, 'prio': prio,
+            'diario': {'etiquetas': [self._f(x)[:5] for x in dias_idx],
+                       'series': [{'nombre': m, 'valores': [round(float(v), 1) for v in diario[m].values]} for m in diario.columns]},
+            'tipos_obs': self._conteo_por_tipo()}
+
+    def _conteo_por_tipo(self):
+        c = getattr(self, '_obs_cache', None)
+        if not c or c['todas'].empty:
+            return []
+        t = c['todas']
+        v = t[~t['Pagada']]
+        return [{'tipo': k, 'cantidad': int(n)} for k, n in v['Tipo'].value_counts().items()]
+
+    def panel_dia(self, maquina, fecha):
+        """Detalle de una celda del mapa: hojas de esa máquina y día y las observaciones que la tocan."""
+        d = self._obs_df()
+        if d is None:
+            df = self.df.copy()
+            df['Fecha'] = pd.to_datetime(df['Fecha']).dt.normalize()
+            df['_t'] = df['Turno'].map(self._orden_turno)
+            d = df
+        dia = pd.to_datetime(fecha, format="%d/%m/%Y")
+        g = d[(d['Maquina'] == maquina) & (d['Fecha'] == dia)].sort_values('_t')
+        columnas, filas = self._tabla_hojas_simple(g)
+        lista = []
+        c = getattr(self, '_obs_cache', None)
+        if c:
+            for i, r in enumerate(c['todas'].itertuples(index=False)):
+                if r.Maquina != maquina or r.Fecha is None or pd.isna(r.Fecha):
+                    continue
+                f0 = pd.Timestamp(r.Fecha)
+                f1 = f0 + pd.Timedelta(days=int(r.Valor) - 1) if (r.Tipo == 'DIAS_SIN_REPORTE' and pd.notna(r.Valor)) else f0
+                if f0 <= dia <= f1 and r.Nivel in ('Hoja', 'Máquina'):
+                    lista.append({'id': i, 'prioridad': r.Prioridad, 'tipo': r.Tipo, 'detalle': r.Detalle, 'pagada': bool(r.Pagada)})
+        return {'maquina': maquina, 'fecha': fecha, 'columnas': columnas, 'filas': filas, 'obs': lista,
+                'metros': round(float(g['Avance Turno'].fillna(0).sum()), 2)}
 
     def _actualizar_revision_con_validacion_almacen(self):
         """(Re)escribe revision_<fecha>.xlsx con la hoja de metros por día/máquina y, si ya
@@ -7197,11 +7951,142 @@ class MyApp(QMainWindow, Ui_MainWindow):
         else:
             self.aboutlabel.clear()
             self.aboutlabel.hide()
-if __name__ == "__main__":
 
-    app =  QtWidgets.QApplication(sys.argv)
+
+class Api:
+    """Objeto expuesto a la página (window.pywebview.api). Los atributos que empiezan con '_' no se exponen."""
+
+    def __init__(self, app):
+        self._app = app
+
+    # ---- botones -------------------------------------------------------------------------------------------------
+    def estado(self):
+        return {"botones": {n: w._habilitado for n, w in self._app._widgets.items()},
+                "mensaje": self._app.Mensajes.text(), "about": not self._app.aboutlabel.isHidden(),
+                "version": VERSION_APP}
+
+    def ejecutar(self, nombre):
+        metodo = ACCIONES_BOTONES.get(nombre)
+        if metodo is None:
+            return {"ok": False, "error": f"Acción desconocida: {nombre}"}
+        if not _Puente.bloqueo.acquire(blocking=False):
+            return {"ok": False, "ocupado": True}
+        try:
+            _Puente.llamar("ocupado", nombre, True)
+            getattr(self._app, metodo)()
+            return {"ok": True}
+        except SystemExit:
+            raise
+        except Exception:
+            manejar_excepcion_global(*sys.exc_info())
+            return {"ok": False, "error": traceback.format_exc(limit=1)}
+        finally:
+            try:
+                _Puente.bloqueo.release()
+            except RuntimeError:
+                pass
+            _Puente.llamar("ocupado", nombre, False)
+            self._avisar_observaciones()
+
+    def _avisar_observaciones(self):
+        try:
+            _Puente.llamar("obsActualizadas", self._app.obs_conteo())
+        except Exception:
+            traceback.print_exc()
+
+    def acerca_de(self):
+        self._app.toggle_text()
+        return not self._app.aboutlabel.isHidden()
+
+    def responder(self, id_mensaje, valor):
+        _Puente.responder(id_mensaje, valor)
+
+    # ---- observaciones ---------------------------------------------------------------------------------------------
+    def obs_listar(self):
+        return self._app.obs_listar()
+
+    def obs_comparacion(self, id_obs):
+        try:
+            return self._app.obs_comparacion(int(id_obs))
+        except Exception as e:
+            traceback.print_exc()
+            return {"error": f"{type(e).__name__}: {e}"}
+
+    def panel_datos(self, dias=75):
+        try:
+            return self._app.panel_datos(int(dias))
+        except Exception as e:
+            traceback.print_exc()
+            return {"vacio": True, "error": f"{type(e).__name__}: {e}"}
+
+    def panel_dia(self, maquina, fecha):
+        try:
+            return self._app.panel_dia(maquina, fecha)
+        except Exception as e:
+            traceback.print_exc()
+            return {"error": f"{type(e).__name__}: {e}"}
+
+    def abrir_revision(self):
+        ruta = os.path.abspath(f"revision_{datetime.now():%Y-%m-%d}.xlsx")
+        if not os.path.exists(ruta):
+            return {"ok": False, "error": "Todavía no se generó el archivo de revisión de hoy (cargue los reportes)."}
+        try:
+            if sys.platform.startswith("win"):
+                os.startfile(ruta)  # noqa
+            elif sys.platform == "darwin":
+                import subprocess
+                subprocess.Popen(["open", ruta])
+            else:
+                import subprocess
+                subprocess.Popen(["xdg-open", ruta])
+            return {"ok": True, "ruta": ruta}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    # ---- gráficos --------------------------------------------------------------------------------------------------
+    def guardar_figura(self, numero, formato="png"):
+        try:
+            fig = plt.figure(int(numero))
+            ruta, _ = QFileDialog.getSaveFileName(None, "Guardar gráfico", f"grafico.{formato}", f"Imagen ({'*.' + formato})")
+            if ruta:
+                fig.savefig(ruta, dpi=150, bbox_inches="tight")
+            return bool(ruta)
+        except Exception:
+            traceback.print_exc()
+            return False
+
+
+def _iniciar(app, ventana):
+    """Se ejecuta en un hilo cuando la ventana ya está abierta: verifica la licencia y deja la página al día."""
+    if not app.verificar_licencia():
+        ventana.destroy()
+        return
+    _Puente.llamar("estadoInicial", Api(app).estado())
+
+
+def main():
+    if webview is None:
+        sys.exit("Falta instalar pywebview (interfaz de la aplicación).\n  pip install pywebview")
     sys.excepthook = manejar_excepcion_global
-    window = MyApp()
-    window.show()
-    sys.exit(app.exec_())
-    
+    threading.excepthook = lambda a: manejar_excepcion_global(a.exc_type, a.exc_value, a.exc_traceback)
+    plt.switch_backend("webagg")      # los gráficos de matplotlib se muestran en ventanas pywebview (ver _Figuras)
+    plt.show = _mostrar_figuras_web
+    app = MyApp()
+    ruta = _ruta_interfaz()
+    if not ruta.exists():
+        sys.exit(f"No se encontró la interfaz: {ruta}")
+    ventana = webview.create_window("DRILLTRACKING - Seguimiento MREDP 2026", url=ruta.as_uri(), js_api=Api(app),
+                                    width=1240, height=860, min_size=(960, 640))
+    _Puente.ventana = ventana
+    ventana.events.closed += _Puente.cancelar_todo
+    webview.start(_iniciar, (app, ventana), debug=("--debug" in sys.argv))
+
+
+def _ruta_interfaz():
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    return base / "interfaz_web" / "index.html"
+
+
+if __name__ == "__main__":
+    main()
+

@@ -1,0 +1,13 @@
+# Interfaz (pywebview) y gráficos interactivos (matplotlib WebAgg)
+pywebview>=5.0
+tornado>=6.3
+# Cálculo y lectura de archivos
+pandas
+numpy
+scipy
+openpyxl
+python-docx
+ezdxf
+# Gráficos
+matplotlib
+mplcursors
