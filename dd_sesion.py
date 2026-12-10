@@ -435,23 +435,41 @@ class Diamantina:
             self._catalogos[clave] = dx.catalogo(self.e.res, con)
         return self._catalogos[clave]
 
-    @staticmethod
-    def _web(g):
-        return wu.figura_web(lambda fig: g.dibujar(fig=fig), g.tamano)
+    def _batch_de(self):
+        """(texto -> batch del proyecto | None, 'Batch'): reconoce el codigo de laboratorio dentro del texto de cada punto."""
+        import re
+        b = self.e.batch
+        if b is None:
+            return None
+        if getattr(self, "_mapa_batch_id", None) != id(b):
+            self._mapa_batch = dict(zip(b.COD_LAB.astype(str), pd.to_numeric(b.BATCH, errors="coerce")))
+            self._mapa_batch_id = id(b)
+        mapa = self._mapa_batch
 
-    def grafico(self, categoria, tipo_idx, elemento, con_cambios=True):
+        def buscar(texto):
+            for tok in re.findall(r"\d{5,10}", str(texto)):
+                v = mapa.get(tok)
+                if v is not None and v == v:
+                    return int(v)
+            return None
+        return buscar, "Batch"
+
+    def _web(self, g, vista=None):
+        return wu.figura_web(lambda fig: g.dibujar(fig=fig), g.tamano, vista=vista, batch_de=self._batch_de())
+
+    def grafico(self, categoria, tipo_idx, elemento, con_cambios=True, vista=None):
         if self.e.res is None:
             return {"vacio": True}
         tipos = TIPOS_CATEGORIA[categoria]
         tipo = tipos[int(tipo_idx)] if tipos else None
         if categoria.startswith("★"):
-            return self._nuevo(categoria, tipo, elemento, bool(con_cambios))
+            return self._nuevo(categoria, tipo, elemento, bool(con_cambios), vista)
         for g in self._catalogo(bool(con_cambios)):
             if g.categoria == categoria and g.tipo == tipo and g.elemento == elemento:
                 nota = ("Apoyo para el LPD: error relativo por par de pulpa contra su promedio, con el LD y el "
                         "LPD configurados. El LPD del informe es un parámetro (ver Parámetros).") \
                     if categoria == "LPD" else ""
-                return dict(self._web(g), nombre=g.nombre, nota=nota, vacio=False, explicacion=explicaciones.texto(categoria))
+                return dict(self._web(g, vista), nombre=g.nombre, nota=nota, vacio=False, explicacion=explicaciones.texto(categoria))
         return {"vacio": True}
 
     @staticmethod
@@ -465,7 +483,7 @@ class Diamantina:
                     dest[(fila, e)] = {"cat": categoria, "tipo": idx, "elem": e}
         return dest
 
-    def _nuevo(self, categoria, tipo, elemento, con):
+    def _nuevo(self, categoria, tipo, elemento, con, vista=None):
         """Graficos adicionales (solo para ver en la aplicacion)."""
         res, p = self.e.res, self.e.p
         t = res.tablas(con)
@@ -556,7 +574,7 @@ class Diamantina:
             nombre = "deriva (CUSUM)" if f is ng.cusum else "escala z"
             dibujar = lambda fig: f(fig, d, f"{dp.CORTO[tipo]} ({dp.NOMBRE_STD[tipo]}) — {elemento}: {nombre}", pie=pie)   # noqa: E731
             tam = (10, 5)
-        return dict(wu.figura_web(dibujar, tam), nombre=categoria, nota="Gráfico adicional: solo se ve en la aplicación; no se incluye en el informe.", vacio=False,
+        return dict(wu.figura_web(dibujar, tam, vista=vista, batch_de=self._batch_de()), nombre=categoria, nota="Gráfico adicional: solo se ve en la aplicación; no se incluye en el informe.", vacio=False,
                     explicacion=explicaciones.texto(categoria))
 
     # ----------------------------------------------------------------------- LPD
@@ -849,7 +867,7 @@ class Diamantina:
         self.recargar()
         return {"agregados": n}
 
-    def labsec_grafico(self, tipo_idx, elemento, batches=None):
+    def labsec_grafico(self, tipo_idx, elemento, batches=None, vista=None):
         pares = self._labsec_pares(batches)
         if not pares:
             return {"vacio": True}
@@ -857,7 +875,7 @@ class Diamantina:
         for g in dlp.catalogo(pares, self.e.p):
             if g.tipo == tipo and g.elemento == elemento:
                 nota = "" if dlp.TIPOS[int(tipo_idx)][2] else "Gráfico informativo: no se exporta en el informe Word."
-                return dict(self._web(g), nombre=g.nombre, nota=nota, vacio=False, explicacion=explicaciones.texto(tipo))
+                return dict(self._web(g, vista), nombre=g.nombre, nota=nota, vacio=False, explicacion=explicaciones.texto(tipo))
         return {"vacio": True}
 
     def labsec_exportar(self, ruta, batches=None):

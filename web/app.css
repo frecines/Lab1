@@ -231,3 +231,8 @@ tbody tr:nth-child(even){background:color-mix(in srgb,var(--card) 55%,var(--pane
 .explica .tabla { overflow-x: visible; max-height: none; }
 .explica table { table-layout: auto; width: 100%; }
 .explica td, .explica th { white-space: normal; vertical-align: top; }
+
+.zoombox { position: absolute; display: none; border: 1.5px dashed var(--acento); background: rgba(37, 99, 235, 0.10); pointer-events: none; z-index: 5; }
+.visor { position: relative; }
+.barra-vista { align-items: center; margin: 0 0 6px; }
+.leyenda-batch { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin-top: 8px; font-size: 12px; max-height: 84px; overflow: auto; }

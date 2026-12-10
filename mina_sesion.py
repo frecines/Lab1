@@ -60,7 +60,7 @@ class Mina:
                 "exportar_externo", "ratio", "informe_datos", "informe", "std_leer", "std_clave",
                 "std_importar", "std_guardar", "std_exportar", "std_historial", "abrir_resultados", "info_base",
                 "parametros", "parametros_guardar", "parametros_defecto", "elementos", "config_exportar", "config_vista", "config_aplicar",
-                "consultas", "consulta", "consulta_exportar", "sql_ejecutar", "sql_esquema", "sql_exportar")
+                "consultas", "consulta", "consulta_exportar", "sql_ejecutar", "sql_esquema", "sql_exportar", "grafico_vista")
 
     def __init__(self, proyecto, ajustes):
         self.proyecto, self.ajustes = proyecto, ajustes
@@ -606,7 +606,32 @@ class Mina:
         pd.DataFrame(filas, columns=cols).to_excel(ruta, index=False)
         return {"ruta": ruta, "filas": len(filas)}
 
-    def graficos(self, grupo, clave=None):
+    def _batch_de(self):
+        """(texto -> reporte de laboratorio | None, 'Reporte'): el «batch» de mina es el reporte (LAB_REPORT) de cada muestra."""
+        import re
+        bd = getattr(self.res, "bd_total", None)
+        if bd is None or "LAB_REPORT" not in bd:
+            return None
+        if getattr(self, "_mapa_rep_id", None) != id(bd):
+            idx = bd.drop_duplicates("SAMPLE_ID")
+            self._mapa_rep = dict(zip(idx["SAMPLE_ID"].astype(str), idx["LAB_REPORT"].astype(str)))
+            self._mapa_rep_id = id(bd)
+        mapa = self._mapa_rep
+
+        def buscar(texto):
+            for tok in re.findall(r"\d{3,9}", str(texto)):
+                v = mapa.get(tok)
+                if v is not None and v != "nan":
+                    return v
+            return None
+        return buscar, "Reporte"
+
+    def grafico_vista(self, grupo, clave, indice, vista):
+        """Un solo grafico de un boton (pestana `indice`) con zoom, limites de ejes o color por batch."""
+        _, archivo, tam, dib = self._lista(grupo, clave)[int(indice)]
+        return dict(archivo=archivo, **wu.figura_web(dib, tam, vista=vista, batch_de=self._batch_de()))
+
+    def graficos(self, grupo, clave=None, vista=None):
         """Todos los graficos de un boton (una pestana por elemento), listos para mostrar."""
         lista = self._lista(grupo, clave)
         avisos = []
@@ -626,7 +651,7 @@ class Mina:
                 {"duplicado": "Duplicados", "qq": "★ Q-Q de duplicados", "rd": "★ RD-Plot de duplicados", "blanco": "Blancos", "precedente": "★ Precedente vs blanco",
                  "estandar": "Estándares", "historico": "★ Histórico de estándares", "rma": "Regresión RMA", "qq_rma": "★ Q-Q", "rd_rma": "★ RD-Plot",
                  "ba_rma": "★ Bland-Altman"}.get(grupo, "")),
-                "graficos": [dict(nombre=pestana, archivo=archivo, **wu.figura_web(dib, tam))
+                "graficos": [dict(nombre=pestana, archivo=archivo, **wu.figura_web(dib, tam, vista=vista, batch_de=self._batch_de()))
                              for pestana, archivo, tam, dib in lista]}
 
     def guardar_graficos(self, grupo, clave=None):

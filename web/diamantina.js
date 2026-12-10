@@ -1,6 +1,6 @@
 "use strict";
 /* Modulo Perforacion diamantina. */
-const DD = { info: null, graf: { cat: "Duplicados", tipo: 0, elem: "Cu", ver: true }, lpd: { elem: "Cu", tipo: "Duplicado Pulpa", filtro: "ninguno", desde: "", hasta: "", tabla: false }, dens: { grupo: "Alteración", it: 2 }, rr: { std: null, elem: "Cu" }, datos: { batch: "Todos", tipo: "Todos", buscar: "", solo: false } };
+const DD = { vista: { xlim: null, ylim: null, batch: false }, info: null, graf: { cat: "Duplicados", tipo: 0, elem: "Cu", ver: true }, lpd: { elem: "Cu", tipo: "Duplicado Pulpa", filtro: "ninguno", desde: "", hasta: "", tabla: false }, dens: { grupo: "Alteración", it: 2 }, rr: { std: null, elem: "Cu" }, datos: { batch: "Todos", tipo: "Todos", buscar: "", solo: false } };
 const DD_CATS = { Duplicados: ["Duplicado de Campo", "Duplicado Grueso (Rechazo)", "Duplicado de Pulpa"], Blancos: ["Blanco Fino", "Blanco Grueso"], Estándares: ["STD Bajo", "STD Medio", "STD Alto"], LPD: [],
   "★ Resumen del periodo": [], "★ Sesgo de estándares": [], "★ Matriz de precisión": [], "★ Matriz de contaminación": [],
   "★ Error por batch": ["Duplicado de Campo", "Duplicado Grueso (Rechazo)", "Duplicado de Pulpa"],
@@ -412,12 +412,13 @@ async function ddGraficos(cont) {
       "Control", sel(tipos.length ? tipos.map((t, i) => [i, t]) : [[0, "—"]], g.tipo, (v) => { g.tipo = +v; pintar(); }, { disabled: !tipos.length }),
       "Elemento", sel(DD_ELEM, g.elem, (v) => { g.elem = v; pintar(); }), "Versión", sel([[1, "Con cambios"], [0, "Original"]], g.ver ? 1 : 0, (v) => { g.ver = v === "1"; pintar(); }),
       h("button", { onclick: () => mover(-1) }, "◀"), h("button", { onclick: () => mover(1) }, "▶")), area, nota, expl);
-  async function pintar() {
-    const r = await hacer("Dibujando…", () => llamar("grafico", g.cat, g.tipo, g.elem, g.ver));
+  async function pintar(reiniciar = true) {
+    if (reiniciar) { DD.vista.xlim = DD.vista.ylim = null; }
+    const r = await hacer("Dibujando…", () => llamar("grafico", g.cat, g.tipo, g.elem, g.ver, DD.vista));
     if (!r) return;
     vaciar(area); vaciar(expl); nota.textContent = "";
     if (r.vacio) return (nota.textContent = "Cargue el batch y las leyes para ver los gráficos.");
-    area.append(imagenInteractiva(r, (d) => { g.cat = d.cat; g.tipo = d.tipo; g.elem = d.elem; refrescar(); })); nota.textContent = r.nota;
+    area.append(visorAvanzado(r, DD.vista, () => pintar(false), (d) => { g.cat = d.cat; g.tipo = d.tipo; g.elem = d.elem; refrescar(); })); nota.textContent = r.nota;
     expl.append(explicacionGrafico(r.explicacion));
   }
   pintar();
@@ -448,12 +449,13 @@ async function ddLabSec(cont) {
   const g = DD.labsec = DD.labsec || { tipo: 0, elem: E.elementos[0] };
   if (!E.elementos.includes(g.elem)) g.elem = E.elementos[0];
   const area = h("div", { class: "imagen-cont" }), nota = h("p", { class: "nota" }), expl = h("div");
-  async function pintar() {
-    const r = await hacer("Dibujando…", () => llamar("labsec_grafico", g.tipo, g.elem));
+  async function pintar(reiniciar = true) {
+    if (reiniciar) { DD.vista.xlim = DD.vista.ylim = null; }
+    const r = await hacer("Dibujando…", () => llamar("labsec_grafico", g.tipo, g.elem, null, DD.vista));
     if (!r) return;
     vaciar(area); vaciar(expl); nota.textContent = "";
     if (r.vacio) return (nota.textContent = "Sin pares para este gráfico.");
-    area.append(imagenInteractiva(r)); nota.textContent = r.nota; expl.append(explicacionGrafico(r.explicacion));
+    area.append(visorAvanzado(r, DD.vista, () => pintar(false))); nota.textContent = r.nota; expl.append(explicacionGrafico(r.explicacion));
   }
   anadir(cont, tarjeta("Resumen por elemento", tabla(E.resumen, { clase: "alta" })),
     E.sondajes ? tarjeta("Muestras re-ensayadas por sondaje", tabla(E.sondajes, { clase: "alta" })) : null,

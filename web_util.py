@@ -89,8 +89,9 @@ def a_tabla(df, decimales=4, semaforo=True, max_filas=None, colores=None, col_co
 
 
 # ------------------------------------------------------------------- figuras
-def _puntos(fig, alto):
-    """Posicion (px de la imagen) y texto de los puntos registrados con _tooltip."""
+def _puntos(fig, alto, batch_de=None):
+    """Posicion (px de la imagen) y texto de los puntos registrados con _tooltip.
+    batch_de = (funcion texto -> batch | None, etiqueta): agrega «Batch N» al texto de cada punto."""
     xs, ys, ts = [], [], []
     for artista, texto in getattr(fig, "_tips", []):
         try:
@@ -112,14 +113,61 @@ def _puntos(fig, alto):
                 t = texto(i)
             except Exception:  # noqa: BLE001
                 continue
+            if batch_de is not None:
+                b = batch_de[0](t)
+                if b is not None and not str(t).rstrip().endswith(f"{batch_de[1]} {b}"):
+                    t = f"{t}\n{batch_de[1]} {b}"
             xs.append(round(float(x), 1))
             ys.append(round(float(alto - y), 1))
             ts.append(t)
     return {"x": xs, "y": ys, "t": ts}
 
 
-def figura_web(dibujar, tamano, dpi=100, tips=True):
-    """Dibuja `dibujar(fig)` y devuelve {png (data URI), w, h, puntos}."""
+def _eje_principal(fig):
+    for ax in fig.axes:
+        if ax.axison and (ax.collections or ax.lines or ax.patches):
+            return ax
+    return None
+
+
+def _aplicar_vista(fig, vista, batch_de):
+    """Zoom / limites de ejes y color por batch: solo para la pantalla (lo exportado no pasa por aqui).
+    Devuelve la leyenda de colores [(batch, '#rrggbb')] cuando se colorea."""
+    import matplotlib
+    ax = _eje_principal(fig)
+    leyenda = []
+    if ax is not None:
+        if vista.get("xlim"):
+            ax.set_xlim(*vista["xlim"])
+        if vista.get("ylim"):
+            ax.set_ylim(*vista["ylim"])
+    if vista.get("batch") and batch_de is not None:
+        arts = []
+        for artista, texto in getattr(fig, "_tips", []):
+            if not hasattr(artista, "get_offsets"):
+                continue
+            try:
+                n = len(artista.get_offsets())
+                arts.append((artista, [batch_de[0](texto(i)) for i in range(n)]))
+            except Exception:  # noqa: BLE001
+                continue
+        lotes = sorted({b for _, bs in arts for b in bs if b is not None}, key=lambda v: (str(type(v)), v))
+        paleta = list(matplotlib.colormaps["tab20"].colors) + list(matplotlib.colormaps["tab20b"].colors)
+        color = {b: matplotlib.colors.to_hex(paleta[(k * 7) % len(paleta)] if len(lotes) > 20 else paleta[k % 20]) for k, b in enumerate(lotes)}
+        for artista, bs in arts:
+            cols = [color.get(b, "#9AA3AF") for b in bs]
+            hueco = len(artista.get_facecolor()) == 0 or artista.get_facecolor()[0][3] == 0
+            if hueco:
+                artista.set_edgecolor(cols)
+            else:
+                artista.set_facecolor(cols)
+        leyenda = [(b, color[b]) for b in lotes]
+    return leyenda
+
+
+def figura_web(dibujar, tamano, dpi=100, tips=True, vista=None, batch_de=None):
+    """Dibuja `dibujar(fig)` y devuelve {png (data URI), w, h, puntos, [celdas], [ejes], [leyenda_batch]}.
+    vista = {xlim, ylim, batch}: zoom, limites de ejes y color por batch (solo en pantalla)."""
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
     fig = Figure(figsize=tamano, dpi=dpi, facecolor="white")
@@ -127,11 +175,21 @@ def figura_web(dibujar, tamano, dpi=100, tips=True):
     fig._tips = [] if tips else None
     fig._celdas = []
     eg.dibujar(dibujar, fig)
+    vista = vista or {}
+    leyenda = _aplicar_vista(fig, vista, batch_de) if tips else []
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=dpi)
     ancho, alto = fig.canvas.get_width_height()
     res = {"png": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii"),
-           "w": int(ancho), "h": int(alto), "puntos": _puntos(fig, alto) if tips else {"x": [], "y": [], "t": []}}
+           "w": int(ancho), "h": int(alto), "puntos": _puntos(fig, alto, batch_de) if tips else {"x": [], "y": [], "t": []}}
+    ax = _eje_principal(fig) if tips else None
+    if ax is not None:                      # para el zoom con el mouse: caja del eje en pixeles y sus limites
+        bb = ax.get_window_extent()
+        res["ejes"] = {"x0": round(float(bb.x0), 1), "x1": round(float(bb.x1), 1), "y0": round(float(alto - bb.y1), 1), "y1": round(float(alto - bb.y0), 1),
+                       "xlim": [float(v) for v in ax.get_xlim()], "ylim": [float(v) for v in ax.get_ylim()],
+                       "xlog": ax.get_xscale() == "log", "ylog": ax.get_yscale() == "log"}
+    if leyenda:
+        res["leyenda_batch"] = [[str(b), c] for b, c in leyenda]
     celdas = []
     for parche, destino in fig._celdas:                       # zonas en las que se puede hacer clic (matrices)
         bb = parche.get_window_extent()

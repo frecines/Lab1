@@ -159,3 +159,18 @@ def test_sql_libre_solo_lectura(tmp_path):
 
 def test_precedente_del_blanco_grueso_salta_al_fino():
     pytest.skip('cubierto por la prueba con datos reales')
+
+
+def test_vista_zoom_y_color_por_batch_solo_en_pantalla():
+    import matplotlib
+    matplotlib.use("Agg")
+    import web_util as wu
+    import nuevos_graficos as ng
+    d = pd.DataFrame({"prec": [1.0, 2.0, 3.0], "valor": [0.001, 0.2, 0.002], "limite": 0.015, "COD_LAB": ["26200001", "26200002", "26200003"]})
+    mapa = {"26200001": 1, "26200002": 2, "26200003": 1}
+    batch_de = (lambda t: next((mapa[x] for x in str(t).replace("\n", " ").split() if x in mapa), None), "Batch")
+    g = wu.figura_web(lambda fig: ng.precedente_blanco(fig, d, "t", "%"), (6, 4), vista={"batch": True, "xlim": [0, 2], "ylim": [0, 0.05]}, batch_de=batch_de)
+    assert g["ejes"]["xlim"] == [0.0, 2.0] and g["ejes"]["ylim"] == [0.0, 0.05]
+    assert {b for b, _ in g["leyenda_batch"]} == {"1", "2"} and all("Batch" in t for t in g["puntos"]["t"])
+    g0 = wu.figura_web(lambda fig: ng.precedente_blanco(fig, d, "t", "%"), (6, 4))          # sin vista: igual que antes
+    assert "leyenda_batch" not in g0

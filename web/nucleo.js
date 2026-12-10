@@ -136,7 +136,7 @@ function menuContextual(ev, items) {
 
 /* ------------------------------------------------------------ graficos */
 let _tip;
-function imagenInteractiva(f, alCelda) {
+function imagenInteractiva(f, alCelda, alZoom) {
   const img = h("img", { src: f.png, draggable: false });
   const pto = h("div", { class: "pto" });
   const cont = h("div", { class: "visor" }, img, pto);
@@ -166,6 +166,34 @@ function imagenInteractiva(f, alCelda) {
   });
   const ocultar = () => { pto.style.display = "none"; if (_tip) _tip.style.display = "none"; };
   img.addEventListener("mouseleave", ocultar);
+  /* Zoom: arrastre un rectangulo sobre el grafico (convierte pixeles a datos con los limites del eje) */
+  if (f.ejes && alZoom && !f.celdas) {
+    const caja = h("div", { class: "zoombox" });
+    cont.append(caja);
+    img.style.cursor = "crosshair";
+    let ini = null;
+    const pos = (ev) => { const r = img.getBoundingClientRect(); return { x: Math.min(Math.max(ev.clientX - r.left, 0), r.width), y: Math.min(Math.max(ev.clientY - r.top, 0), r.height), r }; };
+    const aDato = (px, py) => {
+      const e = f.ejes, fx = (px - e.x0) / (e.x1 - e.x0), fy = (e.y1 - py) / (e.y1 - e.y0);
+      const lerp = (a, b, t, lg) => (lg ? Math.pow(10, Math.log10(a) + (Math.log10(b) - Math.log10(a)) * t) : a + (b - a) * t);
+      return [lerp(e.xlim[0], e.xlim[1], fx, e.xlog), lerp(e.ylim[0], e.ylim[1], fy, e.ylog)];
+    };
+    img.addEventListener("mousedown", (ev) => { if (ev.button !== 0) return; ev.preventDefault(); ini = pos(ev); });
+    document.addEventListener("mousemove", (ev) => {
+      if (!ini) return;
+      const p = pos(ev), x = Math.min(ini.x, p.x), y = Math.min(ini.y, p.y);
+      const off = img.offsetLeft, offT = img.offsetTop;
+      Object.assign(caja.style, { display: "block", left: off + x + "px", top: offT + y + "px", width: Math.abs(p.x - ini.x) + "px", height: Math.abs(p.y - ini.y) + "px" });
+    });
+    document.addEventListener("mouseup", (ev) => {
+      if (!ini) return;
+      const a = ini, b = pos(ev); ini = null; caja.style.display = "none";
+      if (Math.abs(b.x - a.x) < 10 || Math.abs(b.y - a.y) < 10) return;
+      const k = f.w / a.r.width;
+      const p1 = aDato(a.x * k, a.y * k), p2 = aDato(b.x * k, b.y * k);
+      alZoom({ xlim: [Math.min(p1[0], p2[0]), Math.max(p1[0], p2[0])], ylim: [Math.min(p1[1], p2[1]), Math.max(p1[1], p2[1])] });
+    });
+  }
   return cont;
 }
 
@@ -177,12 +205,20 @@ function explicacionGrafico(e) {
 }
 
 /* Visor con una pestaña por grafico. graficos: [{nombre, png, w, h, puntos}] */
-function visorGraficos(titulo, graficos, { avisos = [], pie = [], explicacion = null } = {}) {
+function visorGraficos(titulo, graficos, { avisos = [], pie = [], explicacion = null, redibujar = null } = {}) {
   const area = h("div", { class: "imagen-cont" });
   const tabs = h("div", { class: "tabs" });
-  const mostrar = (i) => {
+  const vista = { xlim: null, ylim: null, batch: !!window._vistaBatch };
+  let actual = 0;
+  const mostrar = async (i, reiniciar = true) => {
+    actual = i;
+    if (reiniciar) vista.xlim = vista.ylim = null;
     [...tabs.children].forEach((b, j) => b.classList.toggle("sel", i === j));
-    vaciar(area).append(imagenInteractiva(graficos[i]));
+    if (!redibujar) return vaciar(area).append(imagenInteractiva(graficos[i]));
+    let g = graficos[i];
+    if (vista.xlim || vista.ylim || vista.batch) { g = await hacer("Dibujando…", () => redibujar(i, vista)); if (!g) return; }
+    window._vistaBatch = vista.batch;
+    vaciar(area).append(visorAvanzado(g, vista, () => mostrar(actual, false), null, "reporte de laboratorio"));
   };
   graficos.forEach((g, i) => tabs.append(h("button", { onclick: () => mostrar(i) }, g.nombre)));
   const cuerpo = h("div", { style: { display: "flex", flexDirection: "column", height: "78vh" } },
@@ -435,4 +471,32 @@ function barraSQL(ejemplos) {
       } }, "Exportar a Excel…"),
       h("button", { class: "chico", onclick: ayuda, title: "Ayuda: cláusulas, ejemplos y tablas disponibles", style: { borderRadius: "50%", width: "34px", height: "34px", fontWeight: "700", border: "1px solid var(--borde)", background: "var(--card)" } }, "?")),
     salida);
+}
+
+
+/* Grafico con herramientas de analisis solo en pantalla (no cambian lo que se exporta):
+   zoom con rectangulo, limites de ejes y color por batch. vista = {xlim, ylim, batch}; redibujar() vuelve a pedir el grafico. */
+function visorAvanzado(f, vista, redibujar, alCelda, etiquetaBatch = "batch") {
+  const num = (v) => (v === null || v === undefined ? "" : String(+(+v).toPrecision(6)));
+  const ejes = async () => {
+    const e = f.ejes || { xlim: [0, 1], ylim: [0, 1] };
+    const campo = (v) => h("input", { value: num(v), style: { width: "110px" }, inputMode: "decimal", placeholder: "auto" });
+    const xa = campo((vista.xlim || e.xlim)[0]), xb = campo((vista.xlim || e.xlim)[1]), ya = campo((vista.ylim || e.ylim)[0]), yb = campo((vista.ylim || e.ylim)[1]);
+    const cuerpo = h("div", null, h("p", { class: "nota" }, "Escriba los límites de cada eje (déjelos vacíos para que se ajusten solos). Solo cambia la vista en pantalla; los gráficos exportados y los del informe no se modifican."),
+      h("div", { class: "fila" }, "Eje X, mínimo", xa, "máximo", xb), h("div", { class: "fila" }, "Eje Y, mínimo", ya, "máximo", yb));
+    const r = await abrirModal({ titulo: "Límites de los ejes", cuerpo, botones: [{ texto: "Cancelar", valor: null }, { texto: "Aplicar", valor: true, primario: true }] }).promesa;
+    if (!r) return;
+    const par = (a, b) => { const p = parseFloat(a.value.replace(",", ".")), q = parseFloat(b.value.replace(",", ".")); return Number.isFinite(p) && Number.isFinite(q) && p < q ? [p, q] : null; };
+    vista.xlim = par(xa, xb); vista.ylim = par(ya, yb);
+    redibujar();
+  };
+  const chkBatch = h("input", { type: "checkbox", checked: !!vista.batch, onchange: () => { vista.batch = chkBatch.checked; redibujar(); } });
+  const barra = h("div", { class: "fila barra-vista" },
+    h("label", { title: "Pinta cada observación según su " + etiquetaBatch + " para ver si un " + etiquetaBatch + " concentra los errores o son aleatorios" }, chkBatch, ` Colorear por ${etiquetaBatch}`),
+    h("button", { class: "chico", onclick: ejes, title: "Fijar los límites de los ejes X e Y" }, "Ejes…"),
+    h("button", { class: "chico", disabled: !(vista.xlim || vista.ylim), onclick: () => { vista.xlim = vista.ylim = null; redibujar(); }, title: "Volver a la vista completa" }, "Restablecer zoom"),
+    h("span", { class: "nota" }, f.ejes && !f.celdas ? "Zoom: arrastre un rectángulo sobre el gráfico." : ""));
+  const leyenda = f.leyenda_batch && f.leyenda_batch.length ? h("div", { class: "leyenda-batch" }, h("b", null, `Colores por ${etiquetaBatch}: `),
+    f.leyenda_batch.map(([b, c]) => h("span", { class: "chip", style: { background: "transparent", border: "1px solid var(--borde)" } }, h("i", { style: { display: "inline-block", width: "10px", height: "10px", borderRadius: "50%", background: c, marginRight: "4px" } }), b))) : null;
+  return h("div", null, barra, imagenInteractiva(f, alCelda, (z) => { vista.xlim = z.xlim; vista.ylim = z.ylim; redibujar(); }), leyenda);
 }
