@@ -14,6 +14,7 @@ import pandas as pd
 import dd_calc as dc
 import dd_densidad as dd
 import dd_leyendas
+import dd_labsec as dls
 import dd_leyes as dl
 import dd_params as dp
 import dd_roundrobin as rrm
@@ -125,6 +126,60 @@ class Estado:
                 except ValueError as e:
                     self.avisos.append(str(e))
 
+        self._sincronizar_labsec(por_fecha)
+
+    def _sincronizar_labsec(self, por_fecha):
+        pr, db = self.proyecto, self.db
+        for f in por_fecha([f for f in pr.archivos("LabSec_Batch") if f.lower().endswith(EXTENSIONES_EXCEL)])[:1]:
+            nombre, h = os.path.basename(f), qaqc_db.hash_archivo(f)
+            if not db.activo_igual("LabSec_Batch", nombre, h):
+                try:
+                    db.importar_tabla("LabSec_Batch", nombre, dls.leer_batch(f), h, os.path.getsize(f))
+                except (ValueError, OSError) as e:
+                    self.avisos.append(f"Batch del laboratorio secundario {nombre}: {e}")
+        for f in pr.archivos("LabSec_Resultados"):
+            if not f.lower().endswith(EXTENSIONES_EXCEL):
+                continue
+            nombre, h = os.path.basename(f), qaqc_db.hash_archivo(f)
+            if db.activo_igual("LabSec_Resultados", nombre, h):
+                continue
+            try:
+                meta, ancho = dls.leer_resultados(f)
+                db.importar_lab(nombre, h, os.path.getsize(f), meta, ancho, "leyes", tipo="LabSec_Resultados")
+            except Exception as e:  # noqa: BLE001
+                self.avisos.append(f"Laboratorio secundario {nombre}: {e}")
+        for f in pr.archivos("LabSec_Informe"):
+            if not f.lower().endswith(".pdf"):
+                continue
+            nombre, h = os.path.basename(f), qaqc_db.hash_archivo(f)
+            if db.activo_igual("LabSec_Informe", nombre, h):
+                continue
+            try:
+                db.importar_documento("LabSec_Informe", nombre, h, os.path.getsize(f), dls.leer_pdf(f))
+            except Exception as e:  # noqa: BLE001
+                self.avisos.append(f"Informe de ensayo {nombre}: {e}")
+
+    def _cargar_labsec(self):
+        """Datos del laboratorio secundario (None si no se cargo nada) con sus advertencias."""
+        db = self.db
+        batch_df, entregas, docs = db.leer_tabla("LabSec_Batch"), db.leer_lab("LabSec_Resultados"), db.leer_documentos("LabSec_Informe")
+        if batch_df is None and not entregas and not docs:
+            return None
+        informes = [m for _, m in docs]
+        avisos = []
+        if batch_df is None:
+            avisos.append("Falta el batch del laboratorio secundario (BATCH_LAB_SEC): sin él no se pueden formar los pares.")
+        if not entregas:
+            avisos.append("Faltan los resultados (Excel) del laboratorio secundario.")
+        codigos = {}
+        for _, meta, _a in entregas:
+            codigos.update(meta.get("codigos", {}))
+        avisos += dls.validar_codigos(self.p, codigos, informes)
+        return {"batch": dls.normalizar_batch(batch_df) if batch_df is not None else None,
+                "sec": dls.valores_secundario(entregas, self.p) if entregas else None,
+                "informes": informes, "avisos": avisos,
+                "entregas": [n for n, _, _ in entregas]}
+
     def quitar_archivo(self, tipo, nombre):
         """Quita un archivo del proyecto: lo mueve a _quitados y lo retira de la base."""
         try:
@@ -144,7 +199,7 @@ class Estado:
         deja `faltantes` y `avisos` para que la interfaz lo muestre."""
         pr = self.proyecto
         self.avisos, self.faltantes = [], []
-        self.res = self.rr = self.densidad = self.batch = self.leyes = None
+        self.res = self.rr = self.densidad = self.batch = self.leyes = self.labsec = None
         self.restaurar_config()
         try:
             self.p = dp.leer(pr.ruta_parametros())
@@ -172,6 +227,11 @@ class Estado:
             self.leyes = dl.cargar_leyes(entregas, self.p, self.avisos)
             self.batch = dl.leer_batch(batch_df, self.p)
             self.recalcular()
+        try:
+            self.labsec = self._cargar_labsec()
+        except Exception as e:  # noqa: BLE001
+            self.labsec = None
+            self.avisos.append(f"Laboratorio secundario: {e}")
         rr_df = self.db.leer_tabla("RoundRobin")
         if rr_df is not None:
             try:
@@ -265,7 +325,9 @@ class Estado:
         pr = self.proyecto
         filas = []
         for tipo, desc in (("Batch", "Batch de muestreo"), ("Leyes", "Leyes del laboratorio"),
-                           ("Densidad", "Densidad (Excel maestro)"), ("RoundRobin", "Round Robin")):
+                           ("Densidad", "Densidad (Excel maestro)"), ("RoundRobin", "Round Robin"),
+                           ("LabSec_Batch", "Lab. secundario: batch"), ("LabSec_Resultados", "Lab. secundario: resultados"),
+                           ("LabSec_Informe", "Lab. secundario: informe PDF")):
             n = len(self.nombres_archivos(tipo))
             obligatorio = tipo in ("Batch", "Leyes")
             filas.append((tipo, desc, n, n > 0 or not obligatorio))

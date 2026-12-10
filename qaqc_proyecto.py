@@ -46,12 +46,18 @@ MODOS = {
                    "entradas": {"Batch": "Batch de muestreo (Excel)",
                                 "Leyes": "Leyes del laboratorio (CSV / Excel)",
                                 "Densidad": "Densidad y leyendas (Excel)",
-                                "RoundRobin": "Round Robin (Excel)"},
+                                "RoundRobin": "Round Robin (Excel)",
+                                "LabSec_Batch": "Batch del laboratorio secundario (Excel)",
+                                "LabSec_Resultados": "Resultados del laboratorio secundario (Excel)",
+                                "LabSec_Informe": "Informe de ensayo del laboratorio secundario (PDF)"},
                    "subcarpetas": {"Batch": "01_Batch", "Leyes": "02_Leyes_laboratorio",
-                                   "Densidad": "03_Densidad_y_leyendas", "RoundRobin": "04_Round_Robin"}},
+                                   "Densidad": "03_Densidad_y_leyendas", "RoundRobin": "04_Round_Robin",
+                                   "LabSec_Batch": "05_LabSec_Batch", "LabSec_Resultados": "06_LabSec_Resultados",
+                                   "LabSec_Informe": "07_LabSec_Informe"}},
 }
 _ANTIGUOS_ENTRADAS = {"Batch": "01_Batch", "Leyes": "02_Leyes_laboratorio", "Densidad": "03_Densidad_y_leyendas",
-                      "RoundRobin": "04_Round_Robin", "BD_Leyes": "01_BD_Leyes", "Reporte_QAQC": "02_Reporte_QAQC",
+                      "RoundRobin": "04_Round_Robin", "LabSec_Batch": "05_LabSec_Batch", "LabSec_Resultados": "06_LabSec_Resultados",
+                      "LabSec_Informe": "07_LabSec_Informe", "BD_Leyes": "01_BD_Leyes", "Reporte_QAQC": "02_Reporte_QAQC",
                       "Control_Externo": "03_Control_Externo"}
 TEXTO_LEEME = {
     "mina": """PROYECTO QAQC - OPERACION MINA (blastholes)
@@ -93,6 +99,9 @@ CONTENIDO
                                 se guardan pero no se usan.
       03_Densidad_y_leyendas/   Excel de densidad (hoja DENS) y leyendas de alteracion y litologia.
       04_Round_Robin/           Excel de Round Robin (consenso por estandar y elemento).
+      05_LabSec_Batch/          Batch del laboratorio secundario (BATCH_LAB_SEC, Excel).
+      06_LabSec_Resultados/     Excel de resultados del laboratorio secundario (XLSX / XLS).
+      07_LabSec_Informe/        Informe de ensayo del laboratorio secundario (PDF).
   02_Parametros/      parametros.json (LD, LPD, factores, estandares BV, alcance, separador de CSV),
                       manual.json (Round Robin y estado de certificado marcados a mano).
   03_Bitacora/        ajustes_bitacora.csv: omitir / intercambiar / cambiar control, con su justificacion.

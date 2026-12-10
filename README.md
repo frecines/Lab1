@@ -377,3 +377,18 @@ Tablas, gráficos, consultas, Excel y Round Robin usan todos los elementos. El i
 - **Libro de configuración** (`mina_configuracion.py`): un Excel con las hojas Parametros y Estandares. Importarlo muestra los cambios y valida; cambiar estándares exige la contraseña de estándares.
 - **Consultas** (`mina_consultas.py`): siete listas hechas (blancos fallidos, duplicados con error, estándares fuera de límite, conteo de controles, error por mes, leyes altas…) con exportación a Excel.
 - El ícono de la aplicación es hexagonal (`Grid.ico`, `web/icono.png`).
+
+## Laboratorio secundario (diamantina)
+
+Determinación del nivel de precisión laboratorio primario – laboratorio secundario (módulo `dd_labsec.py`):
+
+- **Entradas** (carpetas `05_LabSec_Batch`, `06_LabSec_Resultados`, `07_LabSec_Informe`): el Excel `BATCH_LAB_SEC` (une `MUESTRA LAB2` del primario con `COD_LAB_SEC`
+  del secundario y el tipo `QAQC`), los Excel de resultados del secundario (XLSX/XLS, el mismo contenido en distinto formato: se usa uno solo) y el informe
+  de ensayo en PDF (requiere `pypdf`).
+- **Códigos de servicio**: Parámetros → *Laboratorio secundario* guarda la lista validada (`CÓDIGO;Analito;nivel;Método`; también en el libro de configuración,
+  sección `LAB_SEC`). Si el PDF o el Excel trae un código que no está en la lista, o con otro método, se muestra y se escribe en el informe una advertencia para
+  validar el método de ensayo o agregar el código. Nivel `traza`/`mena`: se usa mena cuando el valor de traza excede su límite (`>`).
+- **Cálculo**: pares ASSAY primario vs secundario, método hiperbólico con los parámetros del duplicado de pulpa y regresión RMA (pendiente, intercepto, R², sesgo).
+  El filtro de batches usa el batch del proyecto (el del laboratorio primario).
+- **Página «Lab. secundario»**: advertencias, resumen, muestras por sondaje, gráficos (hipérbola y RMA van al informe; ★ Q-Q, RD y Bland-Altman solo informativos) y Excel.
+- **Informe Word**: sección 4.0 (las conclusiones pasan a 5.0) solo si hay pares en los batches elegidos.

@@ -181,7 +181,7 @@ class BaseDatos:
         """Quita un archivo de la base (sus datos se borran; queda el registro en el historial)."""
         with self._escritura() as con:
             ids = self._desactivar(con, "tipo=? AND nombre=?", (tipo, nombre))
-            if ids and tipo.lower() != "leyes":
+            if ids and tipo.lower() not in ("leyes", "labsec_resultados", "labsec_informe"):
                 self._vaciar_tablas(con, tipo)
             self._historial(con, tipo, nombre, "quitado")
         return bool(ids)
@@ -274,16 +274,16 @@ class BaseDatos:
         return None if a.empty else a.iloc[-1].to_dict()
 
     # ----------------------------------------------------------- leyes del laboratorio
-    def importar_lab(self, nombre, hash_, tamano, meta, df, clase):
+    def importar_lab(self, nombre, hash_, tamano, meta, df, clase, tipo="Leyes"):
         """Una entrega del laboratorio (CSV/Excel ya leido). Si ya habia una con el mismo nombre se reemplaza.
         Solo las entregas de clase 'leyes' guardan los valores; las demas (reanalisis, resumenes) quedan registradas."""
         df = df.reset_index(drop=True)
         n8 = int(df["COD_LAB"].astype(str).str.fullmatch(r"\d{8}").sum()) if len(df) else 0
         with self._escritura() as con:
-            self._desactivar(con, "tipo='Leyes' AND nombre=?", (nombre,))
+            self._desactivar(con, "tipo=? AND nombre=?", (tipo, nombre))
             cur = con.execute("INSERT INTO archivos(tipo, nombre, hash, bytes, filas, clase, meta, importado_en, usuario, equipo, activo) "
-                              "VALUES('Leyes',?,?,?,?,?,?,?,?,?,1)",
-                              (nombre, hash_, tamano, n8, clase, json.dumps({"meta": meta}), _ahora(), _usuario(), platform.node()))
+                              "VALUES(?,?,?,?,?,?,?,?,?,?,1)",
+                              (tipo, nombre, hash_, tamano, n8, clase, json.dumps({"meta": meta}), _ahora(), _usuario(), platform.node()))
             aid = cur.lastrowid
             if clase == "leyes" and len(df):
                 cols = [c for c in df.columns if c not in ("COD_LAB", "ARCHIVO")]
@@ -297,9 +297,22 @@ class BaseDatos:
                 con.executemany("INSERT INTO lab_valores VALUES(?,?,?,?,?,?)", filas)
         return {"id": aid, "filas": n8}
 
-    def leer_lab(self):
+    def importar_documento(self, tipo, nombre, hash_, tamano, meta):
+        """Un documento que solo aporta datos descriptivos (por ejemplo el informe de ensayo en PDF): vigente por nombre."""
+        with self._escritura() as con:
+            self._desactivar(con, "tipo=? AND nombre=?", (tipo, nombre))
+            cur = con.execute("INSERT INTO archivos(tipo, nombre, hash, bytes, filas, clase, meta, importado_en, usuario, equipo, activo) "
+                              "VALUES(?,?,?,?,0,'documento',?,?,?,?,1)", (tipo, nombre, hash_, tamano, json.dumps(meta), _ahora(), _usuario(), platform.node()))
+        return {"id": cur.lastrowid}
+
+    def leer_documentos(self, tipo):
+        a = self.archivos(tipo)
+        a = a[a.clase == "documento"]
+        return [(r.nombre, json.loads(r.meta or "{}")) for r in a.itertuples()]
+
+    def leer_lab(self, tipo="Leyes"):
         """[(nombre, meta, DataFrame ancho 'COD_LAB, ARCHIVO, Var|Metodo...')] de las entregas vigentes de clase 'leyes'."""
-        a = self.archivos("Leyes")
+        a = self.archivos(tipo)
         a = a[a.clase == "leyes"]
         salida = []
         if a.empty:

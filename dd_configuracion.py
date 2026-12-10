@@ -31,6 +31,7 @@ LEEME = [
     "  LD / MAX / LPD: por elemento. FC_BLANCO: factor del límite de cada blanco. DUP_ERROR y DUP_F: error % y factor F de cada duplicado.",
     "  GENERAL: factores, alcance de batches, métodos y separador. DENSIDAD: proyecto y fecha de corte (AAAA-MM-DD).",
     "  COLUMNAS_BATCH: nombre de cada columna en el archivo del batch. TIPOS: texto de la columna QC para cada tipo de muestra.",
+    "  LAB_SEC: códigos de servicio validados del laboratorio secundario (Clave = código, Valor = Analito;nivel;método).",
     "Elementos adicionales: agregue una fila ELEMENTO (Clave = símbolo, Valor = unidad), sus filas LD / MAX / LPD y sus filas en Estandares (BV).",
     "  Los datos del laboratorio deben traer la columna «Símbolo|método» (por ejemplo Au|FA350). Opcional: ELEMENTO_DIVISOR, ELEMENTO_METODO y ELEMENTO_METODO_SOBRE.",
     "Hoja Estandares: mejor valor (BV) y 2SD del certificado de cada estándar y elemento (unidades de la hoja Parametros; el 2SD en ppm, Ag en g/t).",
@@ -70,6 +71,9 @@ def _filas_parametros(p):
         filas.append(("COLUMNAS_BATCH", k, v, "Nombre de la columna en el archivo del batch"))
     for k, v in p["TIPOS"].items():
         filas.append(("TIPOS", k, v, "Texto de la columna QC"))
+    for c, v in p.get("LAB_SEC", {}).get("codigos", {}).items():
+        filas.append(("LAB_SEC", c, f"{v['analito']};{v['nivel']};{v.get('metodo', '')}",
+                      "Laboratorio secundario: Analito;nivel (traza, mena o control);método de ensayo"))
     return filas
 
 
@@ -165,9 +169,18 @@ def leer(ruta, p_actual):
                 x[campo] = (_num(v, f"Parametros / {r.Seccion} / {r.Clave}") if campo == "divisor" else v) if v != "" else x[campo]
         p["ELEMENTOS"] = list(extras.values())
         elems = dp.elementos(dp.normalizar({"ELEMENTOS": p["ELEMENTOS"]}))
+        ls = [r for r in dfp.itertuples(index=False) if _norm(r.Seccion) == "lab_sec" and _txt(r.Clave)]
+        if ls:                                          # la hoja manda: los codigos que no figuren se quitan
+            cods = {}
+            for r in ls:
+                q = [x.strip() for x in _txt(r.Valor).split(";")]
+                if len(q) < 2 or not q[0] or q[1].lower() not in ("traza", "mena", "control"):
+                    raise ErrorConfiguracion(f"Parametros / LAB_SEC / {_txt(r.Clave)}: use «Analito;nivel;método» (nivel: traza, mena o control).")
+                cods[_txt(r.Clave).upper()] = {"analito": q[0], "nivel": q[1].lower(), "metodo": q[2] if len(q) > 2 else ""}
+            p["LAB_SEC"] = {"nombre": p.get("LAB_SEC", {}).get("nombre", "Laboratorio secundario"), "codigos": cods}
         for r in dfp.itertuples(index=False):
             sec, clave, valor = _norm(r.Seccion), _txt(r.Clave), r.Valor
-            if not sec or not clave or _txt(valor) == "":
+            if not sec or not clave or _txt(valor) == "" or sec == "lab_sec":
                 continue
             donde = f"Parametros / {r.Seccion} / {clave}"
             if sec.startswith("elemento"):

@@ -22,6 +22,8 @@ import dd_leyendas
 import dd_leyes as dl
 import dd_params as dp
 import dd_plots
+import dd_labsec as dls
+import dd_labsec_plots as dlp
 import dd_roundrobin as rrm
 import nuevos_graficos as ng
 import estilo_graficos as eg
@@ -40,6 +42,15 @@ ENTRADAS = {   # tipo -> (titulo, ayuda, extensiones, varios, paso, obligatorio)
                  "de alteración y litología ya vienen incluidas y se editan en la página Densidad.", "excel", False, 3, False),
     "RoundRobin": ("Round Robin", "Opcional: el Excel con los resultados interlaboratorio de los estándares (consenso por "
                    "estándar y elemento).", "excel", False, 4, False),
+    "LabSec_Batch": ("Batch del laboratorio secundario", "Opcional (control del laboratorio secundario): el Excel BATCH_LAB_SEC que une el "
+                     "código de muestra del laboratorio primario (MUESTRA LAB2) con el del laboratorio secundario (COD_LAB_SEC) e indica "
+                     "qué es cada muestra (ASSAY, duplicado, estándar, blanco).", "excel", False, 5, False),
+    "LabSec_Resultados": ("Resultados del laboratorio secundario", "Opcional: los Excel que entrega el laboratorio secundario "
+                          "(XLSX o XLS; si llegan en los dos formatos se usa uno solo). Traen los códigos de servicio, los analitos y las leyes.",
+                          "excel", True, 6, False),
+    "LabSec_Informe": ("Informe de ensayo del laboratorio secundario (PDF)", "Opcional: el informe firmado del laboratorio secundario. "
+                       "De su última tabla se leen el método de ensayo y los códigos de servicio; si alguno no está en la lista validada "
+                       "(Parámetros → Laboratorio secundario) se muestra una advertencia.", "pdf", True, 7, False),
 }
 ETIQUETA_COLUMNA = {"BATCH": "N° de batch", "HOLE": "Sondaje", "FROM": "Desde (m)", "TO": "Hasta (m)",
                     "COD_MINA": "Código de mina", "QC": "Tipo de muestra (QC)", "COD_LAB": "Código de laboratorio"}
@@ -84,7 +95,8 @@ class Diamantina:
                 "set_control_externo", "grafico", "densidad", "rr", "rr_aplicar", "exportar",
                 "abrir_ruta_proyecto", "abrir_entradas", "lpd_datos", "lpd_guardar", "informe_datos", "informe", "conteo_entradas", "informe_batches", "densidad_actualizar", "leyendas", "leyendas_guardar", "leyendas_importar",
                 "leyendas_plantilla", "leyendas_restablecer", "info_base", "config_exportar", "config_vista", "config_aplicar",
-                "consultas", "consulta", "consulta_exportar", "elementos")
+                "consultas", "consulta", "consulta_exportar", "elementos",
+                "labsec_estado", "labsec_grafico", "labsec_exportar")
 
     def __init__(self, proyecto, ajustes=None):
         self.estado_ = dd_estado.Estado(proyecto)
@@ -254,6 +266,10 @@ class Diamantina:
         if "BV2SD" in f:
             p["BV2SD"] = {t: {e: _num(f["BV2SD"][t][e], f"2SD del certificado {dp.CORTO[t]} {e}") for e in dp.ELEM_BASE}
                           for t in dp.TIPOS_STD}
+        if "LAB_SEC" in f:
+            p["LAB_SEC"] = self._lab_sec_formulario(f["LAB_SEC"])
+        elif self.e.p.get("LAB_SEC"):
+            p["LAB_SEC"] = self.e.p["LAB_SEC"]
         p.update(FACTOR_MIN=_num(f["FACTOR_MIN"], "factor '<x'"), FACTOR_MAX=_num(f["FACTOR_MAX"], "factor '>x'"),
                  batch_desde=int(_num(f["batch_desde"], "batch desde")),
                  batch_hasta=int(_num(f["batch_hasta"], "batch hasta")),
@@ -264,6 +280,22 @@ class Diamantina:
                  COLUMNAS_BATCH={k: str(v).strip() for k, v in f["COLUMNAS_BATCH"].items()},
                  TIPOS={k: str(v).strip() for k, v in f["TIPOS"].items()})
         return dp.validar(dp.normalizar(p))
+
+    @staticmethod
+    def _lab_sec_formulario(f):
+        """Texto 'CODIGO;Analito;nivel;Metodo' por linea -> {nombre, codigos}."""
+        codigos = {}
+        for n, linea in enumerate(str(f.get("texto", "")).splitlines(), 1):
+            if not linea.strip():
+                continue
+            partes = [x.strip() for x in linea.replace("\t", ";").split(";")]
+            if len(partes) < 3 or not partes[0] or not partes[1]:
+                raise ValueError(f"Laboratorio secundario, línea {n}: use «CÓDIGO;Analito;nivel;Método» (nivel: traza, mena o control).")
+            nivel = partes[2].lower()
+            if nivel not in ("traza", "mena", "control"):
+                raise ValueError(f"Laboratorio secundario, línea {n}: el nivel debe ser traza, mena o control.")
+            codigos[partes[0].upper()] = {"analito": partes[1], "nivel": nivel, "metodo": partes[3] if len(partes) > 3 else ""}
+        return {"nombre": str(f.get("nombre", "")).strip() or "Laboratorio secundario", "codigos": codigos}
 
     def parametros_cambios(self, formulario):
         nuevo = self._formulario(formulario)
@@ -638,6 +670,56 @@ class Diamantina:
                 "metodo_densidad": "parafina", "recomendaciones": g("dd_informe_recom", ""),
                 "graficos": True, "anexo": True,
                 "resumen": f"{len(t1)} batches ({int(t1.BATCH.min())} al {int(t1.BATCH.max())}), {len(est.res.m_original)} muestras evaluadas"}
+
+    # ------------------------------------------------------- laboratorio secundario
+    def _labsec_pares(self, batches=None):
+        ls = self.e.labsec
+        if ls is None or ls["batch"] is None or ls["sec"] is None or self.e.leyes is None:
+            return {}
+        return dls.construir_pares(ls["batch"], ls["sec"], self.e.leyes, self.e.p, batches, self.e.batch)
+
+    def _labsec_sondajes(self, batches=None):
+        return dls.sondajes_est(self.e, batches)
+
+    def labsec_estado(self, batches=None):
+        ls = self.e.labsec
+        if ls is None:
+            return {"presente": False}
+        pares = self._labsec_pares(batches)
+        r = dls.resumen(pares)
+        s = self._labsec_sondajes(batches)
+        return wu.limpiar({
+            "presente": True, "avisos": ls["avisos"], "entregas": ls["entregas"],
+            "informes": [f"{i.get('informe', '')} · {i.get('laboratorio', '')} · {i.get('fecha', '')}" for i in ls["informes"]],
+            "resumen": wu.a_tabla(r, semaforo=False) if len(r) else None,
+            "sondajes": wu.a_tabla(s, decimales=1, semaforo=False) if len(s) else None,
+            "elementos": list(pares), "tipos": [t for t, _, _ in dlp.TIPOS]})
+
+    def labsec_grafico(self, tipo_idx, elemento, batches=None):
+        pares = self._labsec_pares(batches)
+        if not pares:
+            return {"vacio": True}
+        tipo = dlp.TIPOS[int(tipo_idx)][0]
+        for g in dlp.catalogo(pares, self.e.p):
+            if g.tipo == tipo and g.elemento == elemento:
+                nota = "" if dlp.TIPOS[int(tipo_idx)][2] else "Gráfico informativo: no se exporta en el informe Word."
+                return dict(self._web(g), nombre=g.nombre, nota=nota, vacio=False)
+        return {"vacio": True}
+
+    def labsec_exportar(self, ruta, batches=None):
+        pares = self._labsec_pares(batches)
+        if not pares:
+            raise ValueError("No hay pares del laboratorio secundario para exportar.")
+        ls = self.e.labsec
+        hojas = {"Resumen": dls.resumen(pares), "Por sondaje": self._labsec_sondajes(batches)}
+        for e, d in pares.items():
+            hojas[f"Pares {e}"] = d.rename(columns={"x_pri": "Lab. primario", "y_sec": "Lab. secundario", "min": "Min", "max": "Max",
+                                                   "lim": "Limite hiperbolico", "error": "Fuera del limite", "prom": "Promedio", "rd": "RD (%)"})
+        conf = self.e.p["LAB_SEC"]["codigos"]
+        hojas["Codigos validados"] = pd.DataFrame([{"Codigo": c, **v} for c, v in conf.items()])
+        hojas["Avisos"] = pd.DataFrame({"Aviso": ls["avisos"] or ["Sin avisos"]})
+        dx.exportar_excel(hojas, ruta)
+        return ruta
 
     def informe_batches(self):
         """Batches disponibles para el informe, con sus muestras y cuales estan dentro del alcance de Parametros."""

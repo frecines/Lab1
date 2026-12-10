@@ -1,0 +1,94 @@
+# -*- coding: utf-8 -*-
+"""Laboratorio secundario: lectura del Excel/PDF, validacion de codigos, pares, RMA e informe."""
+import os
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import dd_labsec as dls
+import dd_params as dp
+
+TEXTO_PDF = """METODOS DE ENSAYO Y CODIGOS DE SERVICIO
+Cu G0125MCR1 IC-VH-C20 Analisis de Cu nivel traza por AAS (Met. del Cliente)
+Cu G0040MCR1 IC-VH-C20 Analisis de Cu nivel mena por AAS
+Malla - 140 G0732MCR1 QC-PMM-01 Control Granulometrico
+Au G9999MCR1 FA-01 Ensayo al fuego
+"""
+
+
+def _excel(ruta, filas_datos):
+    cab = [["LabjobNo :", "SEP0114.R26"], ["DespatchNo :", "GQ26"], ["# of SAMPLES :", len(filas_datos)], [], [],
+           ["", "G0125MCR1", "G0040MCR1", "G0100MCR1"], ["SAMPLE", "Cu", "Cu", "Ag"], ["", "%", "%", "g/t"],
+           ["", 0.0005, 0.01, 0.5], ["", 2.5, 100, 100]]
+    pd.DataFrame(cab + filas_datos).to_excel(ruta, header=False, index=False)
+
+
+def test_codigos_desde_texto():
+    f = dls.codigos_desde_texto(TEXTO_PDF)
+    assert [x["codigo"] for x in f] == ["G0125MCR1", "G0040MCR1", "G0732MCR1", "G9999MCR1"]
+    assert f[0]["analito"] == "Cu" and f[0]["metodo"] == "IC-VH-C20"
+    assert f[2]["analito"] == "Malla - 140"
+
+
+def test_validar_codigos_avisa_codigo_nuevo_y_metodo_distinto():
+    p = dp.normalizar({})
+    inf = {"informe": "X1", "codigos": dls.codigos_desde_texto(TEXTO_PDF)}
+    av = dls.validar_codigos(p, {}, [inf])
+    assert len(av) == 1 and "G9999MCR1" in av[0] and "valide el método" in av[0]
+    inf2 = {"informe": "X2", "codigos": [{"analito": "Cu", "codigo": "G0125MCR1", "metodo": "OTRO-99", "descripcion": ""}]}
+    assert "cambió" in dls.validar_codigos(p, {}, [inf2])[0]
+    assert dls.validar_codigos(p, {"G0125MCR1": {"analito": "Cu"}}, [])[-1].startswith("No hay informe")
+
+
+def test_leer_resultados_y_valores(tmp_path):
+    ruta = str(tmp_path / "r.xlsx")
+    _excel(ruta, [["26300001", 0.47, "", 8.7], ["26300002", ">2.500", 2.69, "<0.5"], ["Std STD 186", 1, 1, 1]])
+    meta, ancho = dls.leer_resultados(ruta)
+    assert list(ancho.COD_LAB) == ["26300001", "26300002"] and "Cu|G0125MCR1" in ancho
+    assert meta["LabjobNo"] == "SEP0114.R26" and set(meta["codigos"]) == {"G0125MCR1", "G0040MCR1", "G0100MCR1"}
+    p = dp.normalizar({})
+    v = dls.valores_secundario([("r.xlsx", meta, ancho)], p).set_index("COD_LAB_SEC")
+    assert v.loc["26300001", "Cu"] == 0.47 and v.loc["26300002", "Cu"] == 2.69      # >traza -> mena
+    assert v.loc["26300002", "Ag"] == 0.25                                          # '<0.5' -> la mitad
+
+
+def test_pares_rma_y_clases():
+    p = dp.normalizar({})
+    dp.activar(p)
+    x = np.linspace(0.1, 2, 30)
+    leyes = pd.DataFrame({"COD_LAB": [f"2620{i:04d}" for i in range(30)], **{e: x for e in dp.ELEM}})
+    batch = pd.DataFrame({"BATCH": 1, "HOLE_NUMBER": "H1", "MUESTRA LAB2": leyes.COD_LAB, "COD_LAB_SEC": [f"2630{i:04d}" for i in range(30)],
+                          "QAQC": "ASSAY"})
+    sec = pd.DataFrame({"COD_LAB_SEC": batch.COD_LAB_SEC, **{e: x * 0.9 for e in dp.ELEM}})
+    pares = dls.construir_pares(batch, sec, leyes, p)
+    assert set(pares) == set(dp.ELEM) and len(pares["Cu"]) == 30
+    r = dls.resumen(pares).set_index("Elemento")
+    assert r.loc["Cu", "Sesgo RMA (%)"] == pytest.approx(10.0)              # y = 0.9x: (1 - 0.9) * 100
+    assert r.loc["Cu", "Pendiente"] == pytest.approx(0.9)
+    assert r.loc["Cu", "R²"] == pytest.approx(1.0)
+    assert dls.clase_sesgo(3) == "Aceptable" and dls.clase_sesgo(-8) == "Cuestionable" and dls.clase_sesgo(12) == "Inaceptable"
+    # el filtro de batches usa el batch del proyecto (laboratorio primario), no el del archivo del secundario
+    pri = pd.DataFrame({"COD_LAB": leyes.COD_LAB, "BATCH": 7})
+    assert dls.construir_pares(batch, sec, leyes, p, {7}, pri)["Cu"].shape[0] == 30
+    assert dls.construir_pares(batch, sec, leyes, p, {1}, pri) == {}
+
+
+def test_parametro_lab_sec_se_reemplaza_no_se_mezcla():
+    p = dp.normalizar({"LAB_SEC": {"nombre": "OTRO", "codigos": {"G1": {"analito": "Cu", "nivel": "traza", "metodo": "M"}}}})
+    assert list(p["LAB_SEC"]["codigos"]) == ["G1"] and p["LAB_SEC"]["nombre"] == "OTRO"
+    assert "G0125MCR1" in dp.normalizar({})["LAB_SEC"]["codigos"]
+
+
+ARCH = os.environ.get("QAQC_LABSEC")
+
+
+@pytest.mark.skipif(not ARCH, reason="QAQC_LABSEC no definido (carpeta con BATCH_LAB_SEC.xlsx, SEP0114.R26.xlsx y el PDF)")
+def test_archivos_reales():
+    b = dls.leer_batch(os.path.join(ARCH, "BATCH_LAB_SEC.xlsx"))
+    assert (b.QAQC == "ASSAY").sum() == 115
+    meta, a = dls.leer_resultados(os.path.join(ARCH, "SEP0114.R26.xlsx"))
+    assert len(a) == 65
+    pdf = [f for f in os.listdir(ARCH) if f.lower().endswith(".pdf")]
+    inf = dls.leer_pdf(os.path.join(ARCH, pdf[0]))
+    assert dls.validar_codigos(dp.normalizar({}), meta["codigos"], [inf]) == []

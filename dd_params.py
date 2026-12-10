@@ -55,6 +55,18 @@ PREDETERMINADOS = {
     # Elementos adicionales a los cinco base: [{"nombre": "Au", "unidad": "g/t", "divisor": 1, "metodo": "", "metodo_sobre": ""}]
     # (metodo / metodo_sobre vacios = los generales de abajo). Los valores LD, MAX, LPD y BV de cada uno van en sus tablas.
     "ELEMENTOS": [],
+    # Laboratorio secundario: codigos de servicio validados (se avisa si el informe trae uno distinto)
+    "LAB_SEC": {"nombre": "CERTIMIN", "codigos": {
+        "G0125MCR1": {"analito": "Cu", "nivel": "traza", "metodo": "IC-VH-C20"},
+        "G0040MCR1": {"analito": "Cu", "nivel": "mena", "metodo": "IC-VH-C20"},
+        "G0100MCR1": {"analito": "Ag", "nivel": "traza", "metodo": "IC-VH-C20"},
+        "G0144MCR1": {"analito": "Mo", "nivel": "traza", "metodo": "IC-VH-C20"},
+        "G0105MCR1": {"analito": "As", "nivel": "traza", "metodo": "IC-VH-C20"},
+        "G0172MCR1": {"analito": "Zn", "nivel": "traza", "metodo": "IC-VH-C20"},
+        "G0095MCR1": {"analito": "Zn", "nivel": "mena", "metodo": "IC-VH-C20"},
+        "G0732MCR1": {"analito": "Malla - 140", "nivel": "control", "metodo": "QC-PMM-01"},
+        "G0131MCR1": {"analito": "Digestion", "nivel": "control", "metodo": "IC-VH-C20"},
+        "G0049MCR1": {"analito": "Digestion", "nivel": "control", "metodo": "IC-VH-C20"}}},
     "control_externo": 202,           # dato manual del informe
     "batch_desde": 1, "batch_hasta": 9999,
     # Lectura del batch: columna del archivo para cada campo
@@ -129,7 +141,10 @@ def activar(p):
 
 def normalizar(p):
     """Devuelve los parametros listos para el calculo (DUP como tuplas)."""
+    propio = (p or {}).get("LAB_SEC")
     p = _mezclar(PREDETERMINADOS, p)
+    if isinstance(propio, dict) and isinstance(propio.get("codigos"), dict):     # la lista de codigos se reemplaza, no se mezcla
+        p["LAB_SEC"] = {"nombre": str(propio.get("nombre") or "Laboratorio secundario"), "codigos": copy.deepcopy(propio["codigos"])}
     p["ELEMENTOS"] = [_extra(x) for x in (p.get("ELEMENTOS") or [])]
     p["DUP"] = {k: (float(v[0]), float(v[1])) for k, v in p["DUP"].items()}
     p["batch_desde"], p["batch_hasta"] = int(p["batch_desde"]), int(p["batch_hasta"])

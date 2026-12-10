@@ -39,7 +39,7 @@ function montarDiamantina(info) {
       { nombre: "Parámetros", render: ddParametros }, { nombre: "Datos", render: ddDatos },
       { nombre: "Ajustes", render: ddAjustes }, { nombre: "Resultados", render: ddResultados }, { nombre: "Consultas", render: ddConsultas },
       { nombre: "LPD", render: ddLPD }, { nombre: "Gráficos", render: ddGraficos }, { nombre: "Densidad", render: ddDensidad },
-      { nombre: "Round Robin", render: ddRoundRobin }, { nombre: "Exportar", render: ddExportar }],
+      { nombre: "Round Robin", render: ddRoundRobin }, { nombre: "Lab. secundario", render: ddLabSec }, { nombre: "Exportar", render: ddExportar }],
   });
 }
 async function ddRecargar(mensaje) {
@@ -138,6 +138,14 @@ function ddParametrosForm(cont, datos) {
   const g_cols = h("div", { class: "form" }, meta.columnas.map(([k, n]) => campo(n, (f.COLUMNAS_BATCH[k] = inp(p.COLUMNAS_BATCH[k])))));
   const g_tipos = h("div", { class: "form" }, meta.tipos.map(([k, n]) => campo(n, (f.TIPOS[k] = inp(p.TIPOS[k])))));
   const err = h("p", { class: "err" });
+  /* Laboratorio secundario: codigos de servicio validados (una linea por codigo) */
+  const lsec = p.LAB_SEC || { nombre: "", codigos: {} };
+  f.LS_NOMBRE = inp(lsec.nombre);
+  f.LS_TEXTO = h("textarea", { rows: 10, style: { width: "100%", fontFamily: "monospace" }, spellcheck: false },
+    Object.entries(lsec.codigos).map(([c, v]) => `${c};${v.analito};${v.nivel};${v.metodo || ""}`).join("\n"));
+  const g_lsec = h("div", null,
+    h("p", { class: "nota" }, "Códigos de servicio del laboratorio secundario que ya fueron validados: «CÓDIGO;Analito;nivel;Método de ensayo», uno por línea (nivel: traza, mena o control). Si el Excel o el informe PDF trae un código que no está aquí, o con otro método, la aplicación muestra una advertencia para validar el método de ensayo o agregar el código. «mena» se usa cuando el valor de traza excede su límite (>)."),
+    h("div", { class: "form" }, campo("Laboratorio secundario", f.LS_NOMBRE)), f.LS_TEXTO);
   /* Elementos adicionales: cada fila lleva sus campos editables; agregar/quitar vuelve a pintar el formulario conservando lo escrito */
   f.EXTRAS = (p.ELEMENTOS || []).map((x) => ({ nombre: x.nombre, unidad: inp(x.unidad), divisor: inp(x.divisor), metodo: inp(x.metodo), metodo_sobre: inp(x.metodo_sobre) }));
   const conservar = () => Object.assign({}, p, leer());
@@ -170,6 +178,9 @@ function ddParametrosForm(cont, datos) {
     for (const k of ["FACTOR_MIN", "FACTOR_MAX", "batch_desde", "batch_hasta", "control_externo", "METODO", "METODO_SOBRELIMITE"]) o[k] = v(f[k]);
     o.SEPARADOR = f.SEP_SEL.value === "otro" ? (f.SEP_OTRO.value || "") : f.SEP_SEL.value;
     o.DENS = { proyecto: v(f.DENS.proyecto), corte: v(f.DENS.corte) };
+    const cods = {};
+    f.LS_TEXTO.value.split("\n").forEach((l) => { const q = l.split(";").map((x) => x.trim()); if (q[0] && q[1]) cods[q[0].toUpperCase()] = { analito: q[1], nivel: (q[2] || "").toLowerCase(), metodo: q[3] || "" }; });
+    o.LAB_SEC = { nombre: v(f.LS_NOMBRE), texto: f.LS_TEXTO.value, codigos: cods };
     for (const [k] of meta.columnas) o.COLUMNAS_BATCH[k] = v(f.COLUMNAS_BATCH[k]);
     for (const [k] of meta.tipos) o.TIPOS[k] = v(f.TIPOS[k]);
     return o;
@@ -208,6 +219,7 @@ function ddParametrosForm(cont, datos) {
     h("div", { class: "cols dos" }, tarjeta("Estándares: mejor valor (BV)", g_bv), tarjeta("Blancos y valores fuera de rango", g_bl)),
     tarjeta("Certificado de los estándares: 2SD del mejor valor (ppm; Ag en g/t) — solo para la Tabla 7 del informe", g_2sd),
     tarjeta("Alcance del informe y datos manuales", g_alc),
+    tarjeta("Laboratorio secundario: códigos de servicio validados", g_lsec),
     h("div", { class: "cols dos" }, tarjeta("Avanzado: columnas del batch", g_cols), tarjeta("Avanzado: texto de cada tipo (columna QC)", g_tipos)));
 }
 
@@ -332,6 +344,43 @@ async function ddGraficos(cont) {
     if (r.vacio) return (nota.textContent = "Cargue el batch y las leyes para ver los gráficos.");
     area.append(imagenInteractiva(r)); nota.textContent = r.nota;
   }
+  pintar();
+}
+
+/* ------------------------------------------------------------ laboratorio secundario */
+async function ddLabSec(cont) {
+  cont.className = "pagina";
+  const E = await llamar("labsec_estado");
+  anadir(cont, h("h1", null, "Laboratorio secundario"),
+    h("p", { class: "sub" }, "Nivel de precisión laboratorio primario – laboratorio secundario: las muestras ASSAY re-ensayadas se comparan con el método hiperbólico (duplicado de pulpa) y con la regresión RMA."));
+  if (!E.presente) {
+    anadir(cont, tarjeta("Sin datos del laboratorio secundario", h("div", null,
+      h("p", null, "En «Entradas» cargue el batch del laboratorio secundario (BATCH_LAB_SEC), los Excel de resultados y, opcionalmente, el informe de ensayo en PDF."),
+      h("button", { class: "pri", onclick: () => irAPagina("Entradas") }, "Ir a Entradas"))));
+    return;
+  }
+  if (E.avisos.length) anadir(cont, tarjeta("Advertencias", h("div", null, E.avisos.map((a) => h("p", { class: "err", style: { margin: "0 0 6px" } }, "⚠ " + a)))));
+  anadir(cont, h("p", { class: "nota" }, `Resultados: ${E.entregas.join(", ") || "—"}.  Informe de ensayo: ${E.informes.join(" · ") || "sin PDF"}.`));
+  if (!E.resumen) { anadir(cont, h("p", { class: "nota" }, "Aún no hay pares primario–secundario (revise que el batch, las leyes del primario y los resultados del secundario compartan códigos).")); return; }
+  const g = DD.labsec = DD.labsec || { tipo: 0, elem: E.elementos[0] };
+  if (!E.elementos.includes(g.elem)) g.elem = E.elementos[0];
+  const area = h("div", { class: "imagen-cont" }), nota = h("p", { class: "nota" });
+  async function pintar() {
+    const r = await hacer("Dibujando…", () => llamar("labsec_grafico", g.tipo, g.elem));
+    if (!r) return;
+    vaciar(area); nota.textContent = "";
+    if (r.vacio) return (nota.textContent = "Sin pares para este gráfico.");
+    area.append(imagenInteractiva(r)); nota.textContent = r.nota;
+  }
+  anadir(cont, tarjeta("Resumen por elemento", tabla(E.resumen, { clase: "alta" })),
+    E.sondajes ? tarjeta("Muestras re-ensayadas por sondaje", tabla(E.sondajes, { clase: "alta" })) : null,
+    h("div", { class: "fila" }, "Gráfico", selectorDe(E.tipos.map((t, i) => [i, t]), g.tipo, (v) => { g.tipo = +v; pintar(); }),
+      "Elemento", selectorDe(E.elementos, g.elem, (v) => { g.elem = v; pintar(); }),
+      h("span", { class: "espacio" }), h("button", { onclick: async () => {
+        const r = await hacer("", () => api("dialogo_guardar", "Laboratorio_secundario.xlsx", "excel"));
+        if (r) { await hacer("Creando el Excel…", () => llamar("labsec_exportar", r)); aviso("Excel creado: " + r, "ok", 8000); }
+      } }, "Exportar Excel…")),
+    area, nota);
   pintar();
 }
 

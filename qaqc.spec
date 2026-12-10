@@ -36,7 +36,7 @@ a = Analysis(
     + collect_data_files("webview"),
     # pandas carga los motores de Excel de forma dinamica; pywebview elige la
     # plataforma (WebView2 en Windows) tambien de forma dinamica.
-    hiddenimports=["python_calamine", "openpyxl", "xlsxwriter", "matplotlib.backends.backend_agg",
+    hiddenimports=["python_calamine", "pypdf", "dd_labsec", "dd_labsec_plots", "openpyxl", "xlsxwriter", "matplotlib.backends.backend_agg",
                    "webview", "webview.platforms.edgechromium", "webview.platforms.winforms",
                    "clr_loader", "pythonnet", "proxy_tools", "bottle",
                    "qaqc_plots", "qaqc_informe", "docx",

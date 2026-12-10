@@ -13,6 +13,7 @@ del geologo, recomendaciones) se piden en el formulario del informe y se inserta
 @author: frecines
 """
 import copy
+import functools
 import io
 import os
 import sys
@@ -27,6 +28,8 @@ from docx.shared import Cm
 from docx.text.paragraph import Paragraph
 
 import dd_export as dx
+import dd_labsec as dls
+import dd_labsec_plots as dlp
 import dd_params as dp
 import dd_plots
 
@@ -594,7 +597,7 @@ def generar(ruta, est, datos, incluir_graficos=True, incluir_anexo=True, avance=
     if incluir_graficos:
         for g in dx.catalogo(res, True, est.rr, est.dens_para("alter", 2)):
             graficos[(g.categoria, g.tipo, g.elemento)] = g
-    total_fig = (15 + 15 + 10 + 10) if incluir_graficos else 0
+    total_fig = (15 + 15 + 10 + 10 + 10) if incluir_graficos else 0
     hecho = [0]
 
     def figuras(categoria, tipo, titulo, ancho):
@@ -704,8 +707,12 @@ def generar(ruta, est, datos, incluir_graficos=True, incluir_anexo=True, avance=
         inf.p("texto", "No se cargó el archivo de densidad en este proyecto.")
     inf.vacio()
 
-    # ---- 4. conclusiones
-    inf.p("sec", "4.0 CONCLUSIONES Y RECOMENDACIONES")
+    # ---- 4. laboratorio secundario (solo si hay datos)
+    lab_sec = _seccion_labsec(inf, est, c, incluir_graficos, avance, hecho, total_fig)
+    num_concl = "5.0" if lab_sec else "4.0"
+
+    # ---- conclusiones
+    inf.p("sec", f"{num_concl} CONCLUSIONES Y RECOMENDACIONES")
     inf.p("texto", f"- Durante el periodo evaluado (batches {texto_batches}), se recibieron resultados de "
                    f"{num(c['total'])} muestras distribuidas en {n_batches} batches, incluyendo muestras ordinarias y muestras de control QA/QC.")
     inf.p("texto", f"- La evaluación de la precisión, mediante Duplicados de Campo, Duplicados Gruesos y Duplicados de Pulpa, presenta los "
@@ -737,6 +744,8 @@ def generar(ruta, est, datos, incluir_graficos=True, incluir_anexo=True, avance=
     for linea in str(datos.get("recomendaciones", "")).splitlines():
         if linea.strip():
             inf.p("texto", "- " + linea.strip().lstrip("-• ").strip())
+    if lab_sec:
+        inf.p("texto", "- " + lab_sec)
     if not str(datos.get("recomendaciones", "")).strip():
         inf.p("texto", "- [Geólogo QAQC: escriba aquí sus conclusiones finales y recomendaciones]")
 
@@ -835,6 +844,57 @@ def fecha_corta_iso(texto):
         return datetime.strptime(str(texto), "%Y-%m-%d").strftime("%d/%m/%Y")
     except ValueError:
         return str(texto)
+
+
+def _seccion_labsec(inf, est, c, incluir_graficos, avance, hecho, total_fig):
+    """Seccion 4.0: laboratorio primario vs secundario. Devuelve la frase de conclusion (o None si no hay datos)."""
+    ls = getattr(est, "labsec", None)
+    if ls is None:
+        return None
+    p, res = c["p"], c["res"]
+    batches = {int(x) for x in res.m_original.BATCH.unique()}
+    pares = dls.construir_pares(ls["batch"], ls["sec"], est.leyes, p, batches, est.batch) if ls["batch"] is not None and ls["sec"] is not None else {}
+    if not pares:
+        return None
+    r = dls.resumen(pares).set_index("Elemento")
+    suj = dls.sondajes_est(est, batches)
+    n_sec = int(suj["Muestras Assay Lab. Secundario"].sum()) if len(suj) else max(len(d) for d in pares.values())
+    n_pri = int(suj["Muestras Assay Lab. Primario"].sum()) if len(suj) else n_sec
+    nombre = p.get("LAB_SEC", {}).get("nombre", "laboratorio secundario")
+    inf.p("sec", "4.0 DETERMINACIÓN DEL NIVEL DE PRECISIÓN LABORATORIO PRIMARIO – LABORATORIO SECUNDARIO")
+    inf.p("texto", f"Con el fin de determinar el nivel de precisión entre el laboratorio primario y el laboratorio secundario ({nombre}), "
+                   f"se enviaron {n_sec} muestras de las {n_pri} muestras ASSAY analizadas en el laboratorio primario "
+                   f"({n_sec / max(n_pri, 1) * 100:.1f}%); se evaluaron {max(len(d) for d in pares.values())} pares con resultado en ambos laboratorios. Los pares se evaluaron con el método hiperbólico de duplicados de pulpa "
+                   f"(error e = {p['DUP'][dp.T_DP][0]:g}%, F = {p['DUP'][dp.T_DP][1]:g}) y con la regresión de eje mayor reducido (RMA), "
+                   "que permite estimar el sesgo relativo entre ambos laboratorios.")
+    for a in ls["avisos"]:
+        inf.p("texto", f"[Advertencia: {a}]")
+    if len(suj):
+        inf.leyenda_tabla("Muestras re-ensayadas en el laboratorio secundario por sondaje")
+        filas_s = [[row["Sondaje"], int(row.iloc[1]), int(row.iloc[2]), "—" if pd.isna(row.iloc[3]) else f"{row.iloc[3]:.1f}%"] for _, row in suj.iterrows()]
+        inf.tabla_generica(["Sondaje", "Muestras Assay Lab. Primario", "Muestras Assay Lab. Secundario", "% de reproducibilidad"], filas_s,
+                           pesos=[2.2, 2, 2, 1.8])
+    inf.leyenda_tabla("Precisión y sesgo entre el laboratorio primario y el secundario")
+    filas_r = [[e, int(x["Pares"]), int(x["Error"]), f"{x['TE (%)']:.1f}", x["Clase TE"], f"{x['Sesgo RMA (%)']:+.2f}", x["Clase sesgo"],
+                f"{x['Pendiente']:.3f}", f"{x['R²']:.3f}"] for e, x in r.iterrows()]
+    inf.tabla_generica(["Elemento", "Pares", "Pares con error", "TE (%)", "Clase TE", "Sesgo RMA (%)", "Clase sesgo", "Pendiente", "R²"], filas_r,
+                       pesos=[1.1, 1, 1.3, 1, 1.4, 1.4, 1.6, 1.2, 1])
+    inf.p("texto", "La precisión se clasifica por la tasa de error (TE): Excelente ≤ 5%, Aceptable ≤ 10%, Marginal ≤ 20%, Pobre > 20%; el sesgo "
+                   "RMA se clasifica como Aceptable ≤ 5%, Cuestionable ≤ 10% e Inaceptable > 10%.")
+    for e in [x for x in dp.ELEM_BASE if x in pares]:
+        inf.p("subsec", f"4.{[x for x in dp.ELEM_BASE if x in pares].index(e) + 1}  {e}")
+        inf.p("texto", dls.texto_conclusion(e, r.loc[e], dp.UNIDAD[e]))
+        if incluir_graficos:
+            for tipo, f_, informe in dlp.TIPOS:
+                if not informe:
+                    continue
+                g = dx.Grafico(dlp.CATEGORIA, f"LABSEC_{tipo}_{e}", (8, 7), functools.partial(f_, d=pares[e], e=e, p=p), tipo, e)
+                inf.figura(g, f"{tipo}: laboratorio primario vs secundario – {e}", 10)
+                hecho[0] += 1
+    malos = [f"{e} ({x['Clase sesgo'].lower()}, sesgo {x['Sesgo RMA (%)']:+.1f}%)" for e, x in r.iterrows() if x["Clase sesgo"] != "Aceptable"]
+    peor_te = ", ".join(f"{e} = {x['TE (%)']:.1f}%" for e, x in r.iterrows())
+    return (f"La comparación entre el laboratorio primario y el secundario ({n_sec} muestras re-ensayadas) presenta tasas de error de {peor_te}. "
+            + ("Los sesgos RMA son Aceptables para todos los elementos." if not malos else "Presentan sesgo fuera del rango Aceptable: " + "; ".join(malos) + "."))
 
 
 def _imagen(inf, grafico, ancho_cm, dpi=170):

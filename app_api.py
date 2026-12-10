@@ -19,7 +19,7 @@ import web_util as wu
 ARCHIVO_ERRORES = os.path.join(os.path.expanduser("~"), "QAQC_errores.log")
 FILTROS = {"db": ("Base de datos QAQC (*.db)", "Todos los archivos (*.*)"), "excel": ("Archivos Excel (*.xlsx;*.xlsm;*.xls)",), "csv": ("Archivos CSV (*.csv)",),
            "tabla": ("Archivos de datos (*.csv;*.txt;*.tsv;*.xlsx;*.xlsm;*.xls)", "Todos los archivos (*.*)"),
-           "json": ("JSON (*.json)",), "todos": ("Todos los archivos (*.*)",)}
+           "json": ("JSON (*.json)",), "pdf": ("Informe de ensayo (*.pdf)",), "todos": ("Todos los archivos (*.*)",)}
 
 
 class Ajustes:
