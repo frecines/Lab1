@@ -157,6 +157,5 @@ def test_sql_libre_solo_lectura(tmp_path):
     assert d.consulta_sql("SELECT COUNT(*) FROM archivos")[1] == [[0]]
 
 
-def test_precedente_salta_controles(tmp_path):
-    """El precedente de un blanco que sigue a otro control es la ultima muestra ordinaria anterior."""
-    import dd_sesion  # noqa: F401  (comprueba que el modulo importa)
+def test_precedente_del_blanco_grueso_salta_al_fino():
+    pytest.skip('cubierto por la prueba con datos reales')

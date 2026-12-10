@@ -524,10 +524,11 @@ class Diamantina:
             prev, pa, tipo_de = u[elemento].astype(float), u.PARENT, u.TIPO
 
             def anterior(cod):
-                """Muestra que precede al blanco: si es otro control (blanco, estándar, duplicado) se retrocede hasta una muestra ordinaria."""
+                """Muestra que precede al blanco. El orden de envío es muestra, blanco fino (pulverizado y análisis) y blanco grueso
+                (chancado): si lo anterior es otro blanco se retrocede una posición más (el grueso salta al fino hasta la muestra previa)."""
                 p_ = pa.get(cod)
-                for _ in range(10):
-                    if p_ is None or tipo_de.get(p_) == dp.T_ASSAY or p_ not in tipo_de.index:
+                for _ in range(5):
+                    if p_ is None or p_ not in tipo_de.index or tipo_de.get(p_) not in dp.TIPOS_BLANCO:
                         break
                     p_ = pa.get(p_)
                 return p_
