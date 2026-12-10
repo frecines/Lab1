@@ -31,11 +31,12 @@ async function elegirProyecto(modo) {
   const error = h("div", { class: "err" });
   const btnAbrir = h("button", { class: "pri", disabled: true, onclick: () => abrir(proyectos[seleccion].ruta) }, "Abrir proyecto");
 
+  const btnEliminar = h("button", { disabled: true, title: "Quitar el proyecto seleccionado de la lista (se mueve a _Papelera)", onclick: () => eliminar() }, "Eliminar proyecto…");
   async function listar() {
     const r = await hacer("", () => api("listar_proyectos", modo.clave, txtRaiz.value));
     if (!r) return;
     _inicio.raices[modo.clave] = txtRaiz.value;
-    proyectos = r; seleccion = -1; btnAbrir.disabled = true; vaciar(detalle);
+    proyectos = r; seleccion = -1; btnAbrir.disabled = true; btnEliminar.disabled = true; vaciar(detalle);
     vaciar(lista);
     if (!r.length) lista.append(h("div", { class: "it nota" }, "No hay proyectos en esta carpeta: escriba un nombre y cree uno."));
     r.forEach((p, i) => lista.append(h("div", { class: "it", onclick: () => elegir(i), ondblclick: () => abrir(p.ruta) },
@@ -43,10 +44,17 @@ async function elegirProyecto(modo) {
     if (r.length) elegir(0);
   }
   function elegir(i) {
-    seleccion = i; btnAbrir.disabled = false;
+    seleccion = i; btnAbrir.disabled = false; btnEliminar.disabled = false;
     [...lista.children].forEach((c, j) => c.classList.toggle("sel", i === j));
     const p = proyectos[i];
     anadir(vaciar(detalle), p.ruta, h("br"), p.detalle.map(([n, c]) => h("span", { class: "chip" }, `${n}: ${c}`)));
+  }
+  async function eliminar() {
+    const p = proyectos[seleccion];
+    if (!p) return;
+    if (!await confirmar("Eliminar proyecto", `¿Eliminar el proyecto «${p.nombre}» (${p.archivos} archivos)?\n\nSe quita de la lista y su carpeta se mueve a «_Papelera» dentro de ${txtRaiz.value}; no se borra nada y puede recuperarlo moviendo la carpeta de vuelta.`, "Eliminar")) return;
+    const r = await hacer("Moviendo a la papelera…", () => api("eliminar_proyecto", p.ruta));
+    if (r) { aviso("Proyecto eliminado. Carpeta en: " + r.destino, "ok", 9000); listar(); }
   }
   async function abrir(ruta) {
     const info = await hacer("Abriendo el proyecto…", () => api("abrir_proyecto", ruta));
@@ -69,7 +77,7 @@ async function elegirProyecto(modo) {
       h("div", { class: "fila" }, h("span", null, "Carpeta de proyectos:"), txtRaiz,
         h("button", { onclick: async () => { const c = await hacer("", () => api("dialogo_carpeta")); if (c) { txtRaiz.value = c; listar(); } } }, "Examinar…")),
       lista, detalle,
-      h("div", { class: "fila" }, txtNuevo, h("button", { onclick: crear }, "Crear proyecto"), btnAbrir),
+      h("div", { class: "fila" }, txtNuevo, h("button", { onclick: crear }, "Crear proyecto"), btnAbrir, btnEliminar),
       h("div", { class: "fila" }, h("button", { onclick: abrirDesdeBase, title: "Abrir un proyecto con solo su archivo qaqc.db (por ejemplo en otra PC)" }, "Abrir base de datos (.db)…")), error))));
   listar();
 }

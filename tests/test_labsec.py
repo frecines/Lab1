@@ -125,3 +125,21 @@ def test_historico_ordena_los_batches_y_la_matriz_trae_celdas_con_clic():
     t = pd.DataFrame({"control": ["Blanco Fino"], "elem": ["Cu"], "TE": [1.0], "clase": ["Aceptable"]})
     m = wu.figura_web(lambda fig: ng.matriz(fig, t, ["Blanco Fino"], ["Cu"], "TE", "t", destinos={("Blanco Fino", "Cu"): {"cat": "Blancos", "tipo": 0, "elem": "Cu"}}), (6, 3))
     assert m["celdas"][0]["d"]["cat"] == "Blancos" and m["celdas"][0]["x1"] > m["celdas"][0]["x0"]
+
+
+def test_codigos_nuevos_y_sugerencia_de_nivel():
+    p = dp.normalizar({})
+    inf = {"informe": "X", "codigos": dls.codigos_desde_texto(TEXTO_PDF)}
+    nuevos = dls.codigos_nuevos(p, {"G7777MCR1": {"analito": "Au"}}, [inf])
+    assert {c["codigo"] for c in nuevos} == {"G9999MCR1", "G7777MCR1"}
+    assert dls.sugerir_nivel("Malla - 140") == "control" and dls.sugerir_nivel("Cu", "Analisis nivel mena") == "mena" and dls.sugerir_nivel("Zn") == "traza"
+
+
+def test_eliminar_proyecto_lo_mueve_a_papelera(tmp_path):
+    import qaqc_proyecto as qp
+    pr = qp.Proyecto.crear(str(tmp_path), "P1", "diamantina")
+    destino = qp.Proyecto.mover_a_papelera(pr.ruta)
+    assert not os.path.exists(pr.ruta) and os.path.isfile(os.path.join(destino, qp.NOMBRE_ARCHIVO))
+    assert qp.Proyecto.listar(str(tmp_path), "diamantina") == []
+    with pytest.raises(qp.ErrorProyecto):
+        qp.Proyecto.mover_a_papelera(str(tmp_path))

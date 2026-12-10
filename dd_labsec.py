@@ -161,6 +161,29 @@ def leer_pdf(ruta):
             "laboratorio": lab[1].strip() if lab else "", "codigos": codigos}
 
 
+def sugerir_nivel(analito, descripcion=""):
+    """traza / mena / control a partir del analito y de la descripcion del metodo del informe."""
+    a, d = str(analito).lower(), str(descripcion).lower()
+    if any(k in a for k in ("malla", "digest", "humedad", "peso")) or "granulom" in d:
+        return "control"
+    return "mena" if "mena" in d or "sobrelimite" in d or "sobre limite" in d else "traza"
+
+
+def codigos_nuevos(p, codigos_excel, informes):
+    """Codigos de servicio del Excel o del informe PDF que no estan en la lista validada: [{codigo, analito, metodo, nivel}]."""
+    conf = p.get("LAB_SEC", LAB_SEC_DEFECTO)["codigos"]
+    out = {}
+    for inf in informes:
+        for c in inf["codigos"]:
+            if c["codigo"] not in conf:
+                out[c["codigo"]] = {"codigo": c["codigo"], "analito": c["analito"], "metodo": c["metodo"],
+                                    "nivel": sugerir_nivel(c["analito"], c.get("descripcion", ""))}
+    for cod, info in codigos_excel.items():
+        if cod not in conf and cod not in out:
+            out[cod] = {"codigo": cod, "analito": info.get("analito", ""), "metodo": "", "nivel": sugerir_nivel(info.get("analito", ""))}
+    return list(out.values())
+
+
 # --------------------------------------------------------------------- validacion de codigos
 def validar_codigos(p, codigos_excel, informes):
     """Avisos sobre codigos de servicio o metodos que no estan en la lista validada (parametro LAB_SEC)."""

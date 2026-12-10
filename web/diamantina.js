@@ -192,14 +192,35 @@ function ddParametrosForm(cont, datos) {
   const g_cols = h("div", { class: "form" }, meta.columnas.map(([k, n]) => campo(n, (f.COLUMNAS_BATCH[k] = inp(p.COLUMNAS_BATCH[k])))));
   const g_tipos = h("div", { class: "form" }, meta.tipos.map(([k, n]) => campo(n, (f.TIPOS[k] = inp(p.TIPOS[k])))));
   const err = h("p", { class: "err" });
-  /* Laboratorio secundario: codigos de servicio validados (una linea por codigo) */
+  /* Laboratorio secundario: codigos de servicio validados (tabla editable) */
   const lsec = p.LAB_SEC || { nombre: "", codigos: {} };
   f.LS_NOMBRE = inp(lsec.nombre);
-  f.LS_TEXTO = h("textarea", { rows: 10, style: { width: "100%", fontFamily: "monospace" }, spellcheck: false },
-    Object.entries(lsec.codigos).map(([c, v]) => `${c};${v.analito};${v.nivel};${v.metodo || ""}`).join("\n"));
+  f.LS_FILAS = Object.entries(lsec.codigos).map(([c, v]) => ({ codigo: c, analito: v.analito, nivel: v.nivel, metodo: v.metodo || "" }));
+  const lsCuerpo = h("div");
+  const lsPintar = () => {
+    vaciar(lsCuerpo);
+    anadir(lsCuerpo, h("div", { class: "tabla", style: { maxHeight: "320px" } }, h("table", null,
+      h("thead", null, h("tr", null, ["Código de servicio", "Analito", "Nivel", "Método de ensayo", ""].map((c) => h("th", null, c)))),
+      h("tbody", null, f.LS_FILAS.map((r, k) => h("tr", null,
+        h("td", null, h("input", { value: r.codigo, style: { width: "130px", fontFamily: "monospace" }, onchange: (ev) => (r.codigo = ev.target.value.trim().toUpperCase()) })),
+        h("td", null, h("input", { value: r.analito, style: { width: "120px" }, onchange: (ev) => (r.analito = ev.target.value.trim()) })),
+        h("td", null, selectorDe([["traza", "Traza"], ["mena", "Mena (sobre el límite)"], ["control", "Control (no es ley)"]], r.nivel, (v) => (r.nivel = v))),
+        h("td", null, h("input", { value: r.metodo, style: { width: "140px" }, onchange: (ev) => (r.metodo = ev.target.value.trim()) })),
+        h("td", null, h("button", { class: "chico", title: "Quitar este código", onclick: () => { f.LS_FILAS.splice(k, 1); lsPintar(); } }, "✕"))))))));
+  };
   const g_lsec = h("div", null,
-    h("p", { class: "nota" }, "Códigos de servicio del laboratorio secundario que ya fueron validados: «CÓDIGO;Analito;nivel;Método de ensayo», uno por línea (nivel: traza, mena o control). Si el Excel o el informe PDF trae un código que no está aquí, o con otro método, la aplicación muestra una advertencia para validar el método de ensayo o agregar el código. «mena» se usa cuando el valor de traza excede su límite (>)."),
-    h("div", { class: "form" }, campo("Laboratorio secundario", f.LS_NOMBRE)), f.LS_TEXTO);
+    h("p", { class: "nota" }, "Códigos de servicio del laboratorio secundario ya validados. Si el Excel de resultados o el informe PDF trae un código que no está aquí, o con otro método de ensayo, la aplicación muestra una advertencia para validar el método o agregar el código. Nivel: «Traza» es el análisis normal; «Mena» se usa cuando el valor de traza excede su límite (>); «Control» son datos que no son ley (malla, digestión)."),
+    h("div", { class: "form" }, campo("Laboratorio secundario", f.LS_NOMBRE)), lsCuerpo,
+    h("div", { class: "fila", style: { marginTop: "8px" } },
+      h("button", { onclick: () => { f.LS_FILAS.push({ codigo: "", analito: "", nivel: "traza", metodo: "" }); lsPintar(); } }, "Agregar código"),
+      h("button", { title: "Lee la tabla «Métodos de ensayo y códigos de servicio» de un informe en PDF y agrega los códigos que faltan", onclick: async () => {
+        const r = await hacer("", () => api("dialogo_archivos", "pdf", false)); if (!r || !r.length) return;
+        const nuevos = await hacer("Leyendo el informe…", () => llamar("labsec_codigos_pdf", r[0])); if (!nuevos) return;
+        if (!nuevos.length) return aviso("Todos los códigos del informe ya están en la lista.", "ok");
+        nuevos.forEach((c) => f.LS_FILAS.push({ codigo: c.codigo, analito: c.analito, nivel: c.nivel, metodo: c.metodo })); lsPintar();
+        aviso(`${nuevos.length} código(s) agregados a la tabla: revise el nivel y presione «Guardar y recalcular».`, "ok", 8000);
+      } }, "Agregar desde un informe PDF…")));
+  lsPintar();
   /* Elementos adicionales: cada fila lleva sus campos editables; agregar/quitar vuelve a pintar el formulario conservando lo escrito */
   f.EXTRAS = (p.ELEMENTOS || []).map((x) => ({ nombre: x.nombre, unidad: inp(x.unidad), divisor: inp(x.divisor), metodo: inp(x.metodo), metodo_sobre: inp(x.metodo_sobre) }));
   const conservar = () => Object.assign({}, p, leer());
@@ -233,8 +254,8 @@ function ddParametrosForm(cont, datos) {
     o.SEPARADOR = f.SEP_SEL.value === "otro" ? (f.SEP_OTRO.value || "") : f.SEP_SEL.value;
     o.DENS = { proyecto: v(f.DENS.proyecto), corte: v(f.DENS.corte) };
     const cods = {};
-    f.LS_TEXTO.value.split("\n").forEach((l) => { const q = l.split(";").map((x) => x.trim()); if (q[0] && q[1]) cods[q[0].toUpperCase()] = { analito: q[1], nivel: (q[2] || "").toLowerCase(), metodo: q[3] || "" }; });
-    o.LAB_SEC = { nombre: v(f.LS_NOMBRE), texto: f.LS_TEXTO.value, codigos: cods };
+    f.LS_FILAS.forEach((r) => { if (r.codigo && r.analito) cods[r.codigo] = { analito: r.analito, nivel: r.nivel, metodo: r.metodo }; });
+    o.LAB_SEC = { nombre: v(f.LS_NOMBRE), texto: f.LS_FILAS.filter((r) => r.codigo && r.analito).map((r) => `${r.codigo};${r.analito};${r.nivel};${r.metodo}`).join("\n"), codigos: cods };
     for (const [k] of meta.columnas) o.COLUMNAS_BATCH[k] = v(f.COLUMNAS_BATCH[k]);
     for (const [k] of meta.tipos) o.TIPOS[k] = v(f.TIPOS[k]);
     return o;
@@ -414,7 +435,13 @@ async function ddLabSec(cont) {
       h("button", { class: "pri", onclick: () => irAPagina("Entradas") }, "Ir a Entradas"))));
     return;
   }
-  if (E.avisos.length) anadir(cont, tarjeta("Advertencias", h("div", null, E.avisos.map((a) => h("p", { class: "err", style: { margin: "0 0 6px" } }, "⚠ " + a)))));
+  if (E.avisos.length || E.codigos_nuevos.length) anadir(cont, tarjeta("Advertencias", h("div", null, E.avisos.map((a) => h("p", { class: "err", style: { margin: "0 0 6px" } }, "⚠ " + a)),
+    E.codigos_nuevos.length ? h("div", { class: "fila" }, h("button", { class: "pri", onclick: async () => {
+      const txt = E.codigos_nuevos.map((c) => `${c.codigo}  ${c.analito}  (${c.nivel}${c.metodo ? ", " + c.metodo : ""})`).join("\n");
+      if (!await confirmar("Agregar códigos validados", `Se agregarán a la lista validada del laboratorio secundario (puede ajustar el nivel o el método luego en Parámetros):\n\n${txt}\n\nAgréguelos solo si verificó el método de ensayo.`, "Agregar")) return;
+      const r = await hacer("Guardando y recalculando…", () => llamar("labsec_agregar_codigos", E.codigos_nuevos));
+      if (r) { aviso(`${r.agregados} códigos agregados a la lista validada.`, "ok"); refrescar(); }
+    } }, `Validar y agregar ${E.codigos_nuevos.length} código(s) nuevo(s)`)) : null)));
   anadir(cont, h("p", { class: "nota" }, `Resultados: ${E.entregas.join(", ") || "—"}.  Informe de ensayo: ${E.informes.join(" · ") || "sin PDF"}.`));
   if (E.fuera) anadir(cont, tarjeta("Batches fuera del análisis", h("p", { class: "err", style: { margin: 0 } }, "⚠ " + E.fuera)));
   if (!E.resumen) { anadir(cont, h("p", { class: "nota" }, "Aún no hay pares primario–secundario (revise que el batch, las leyes del primario y los resultados del secundario compartan códigos).")); return; }
@@ -548,6 +575,16 @@ async function ddConsultas(cont) {
         if (r) aviso(`Exportado (${r.filas} filas): ${r.ruta}`, "ok", 8000);
       } }, "Exportar a Excel…")),
     h("p", { class: "nota" }, info.descripcion),
+    manualConsultas(lista, [
+      { clave: "blancos_fallidos", uso: "Lista los blancos cuya ley supera el límite seguro, de mayor a menor.", ejemplo: "Un blanco grueso con Cu 127 veces el límite: revisar si hubo arrastre de la muestra anterior o un error de rotulado." },
+      { clave: "duplicados_error", uso: "Pares de duplicados fuera de la hipérbola con su error relativo.", ejemplo: "Enviar al laboratorio los duplicados de pulpa con error para que los reanalice." },
+      { clave: "duplicados_mayor", uso: "Los 30 pares más dispares aunque estén dentro del límite.", ejemplo: "Detectar duplicados que pasan, pero cerca del límite, antes de que sean un problema." },
+      { clave: "estandares_fuera", uso: "Estándares fuera de ±3SD o sospechosos (±2SD, rachas).", ejemplo: "Ver qué estándares salieron mal en un elemento para pedir su reanálisis o revisar si están mal rotulados." },
+      { clave: "resumen_batch", uso: "Muestras ordinarias, controles y ratio de inserción por batch.", ejemplo: "Comprobar que cada batch trae el 10 % de controles que exige el programa." },
+      { clave: "error_batch", uso: "Tasa de error de cada control en cada batch.", ejemplo: "Ubicar el batch que empeoró la precisión del Cu." },
+      { clave: "controles_sondaje", uso: "Cuántas muestras de cada tipo hay por sondaje.", ejemplo: "Verificar que un sondaje corto tiene su estándar, blanco y duplicado." },
+      { clave: "leyes_altas", uso: "Las 30 muestras ordinarias con mayor ley.", ejemplo: "Revisar que las leyes más altas no sean errores de digitación o contaminación." }],
+      (clave) => { q.clave = clave; refrescar(); }),
     selB ? h("details", { style: { margin: "6px 0 10px" } }, h("summary", null, h("label", null, limitar, " Limitar a los batches marcados")), selB.el) : null,
     salida);
   if (selB) ejecutar();

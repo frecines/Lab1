@@ -100,7 +100,7 @@ class Diamantina:
                 "abrir_ruta_proyecto", "abrir_entradas", "lpd_datos", "lpd_guardar", "informe_datos", "informe", "conteo_entradas", "informe_batches", "densidad_actualizar", "leyendas", "leyendas_guardar", "leyendas_importar",
                 "leyendas_plantilla", "leyendas_restablecer", "info_base", "config_exportar", "config_vista", "config_aplicar",
                 "consultas", "consulta", "consulta_exportar", "elementos",
-                "labsec_estado", "labsec_grafico", "labsec_exportar", "seleccion_estado", "seleccion_aplicar")
+                "labsec_estado", "labsec_grafico", "labsec_exportar", "labsec_codigos_pdf", "labsec_agregar_codigos", "seleccion_estado", "seleccion_aplicar")
 
     def __init__(self, proyecto, ajustes=None):
         self.estado_ = dd_estado.Estado(proyecto)
@@ -786,11 +786,44 @@ class Diamantina:
                 fuera = ("Hay muestras re-ensayadas, pero en batches que no están en el análisis actual: " + self.e._rangos(lotes) +
                          ". Use el botón «Selección» para incluirlos.")
         return wu.limpiar({
-            "presente": True, "fuera": fuera, "avisos": ls["avisos"], "entregas": ls["entregas"],
+            "presente": True, "fuera": fuera, "codigos_nuevos": self._codigos_nuevos(), "avisos": ls["avisos"], "entregas": ls["entregas"],
             "informes": [f"{i.get('informe', '')} · {i.get('laboratorio', '')} · {i.get('fecha', '')}" for i in ls["informes"]],
             "resumen": wu.a_tabla(r, semaforo=False) if len(r) else None,
             "sondajes": wu.a_tabla(s, decimales=1, semaforo=False) if len(s) else None,
             "elementos": list(pares), "tipos": [t for t, _, _ in dlp.TIPOS]})
+
+    def _codigos_nuevos(self):
+        ls = self.e.labsec
+        if ls is None:
+            return []
+        cods = {}
+        for _, meta, _a in self.e.db.leer_lab("LabSec_Resultados"):
+            cods.update(meta.get("codigos", {}))
+        return dls.codigos_nuevos(self.e.p, cods, ls["informes"])
+
+    def labsec_codigos_pdf(self, ruta=None):
+        """Codigos de servicio de un informe PDF (o, sin ruta, los nuevos que ya trajeron los archivos del proyecto)."""
+        if ruta:
+            inf = dls.leer_pdf(ruta)
+            conf = self.e.p["LAB_SEC"]["codigos"]
+            return [{"codigo": c["codigo"], "analito": c["analito"], "metodo": c["metodo"], "nivel": dls.sugerir_nivel(c["analito"], c.get("descripcion", ""))}
+                    for c in inf["codigos"] if c["codigo"] not in conf]
+        return self._codigos_nuevos()
+
+    def labsec_agregar_codigos(self, codigos):
+        """Agrega a la lista validada los codigos dados (los que ya existen se dejan igual) y recalcula."""
+        p = dict(self.e.p)
+        ls = {"nombre": p["LAB_SEC"]["nombre"], "codigos": dict(p["LAB_SEC"]["codigos"])}
+        n = 0
+        for c in codigos:
+            cod = str(c.get("codigo", "")).strip().upper()
+            if cod and cod not in ls["codigos"]:
+                ls["codigos"][cod] = {"analito": str(c.get("analito", "")).strip(), "nivel": c.get("nivel", "traza"), "metodo": str(c.get("metodo", "")).strip()}
+                n += 1
+        p["LAB_SEC"] = ls
+        self.e.guardar_parametros(dp.validar(dp.normalizar(p)))
+        self.recargar()
+        return {"agregados": n}
 
     def labsec_grafico(self, tipo_idx, elemento, batches=None):
         pares = self._labsec_pares(batches)

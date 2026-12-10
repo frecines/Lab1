@@ -213,6 +213,15 @@ class Api:
         return out
 
     @seguro
+    def eliminar_proyecto(self, ruta):
+        """Mueve un proyecto a la carpeta _Papelera (no borra los archivos). No se puede quitar el proyecto abierto."""
+        with self._cerrojo:
+            if self._proyecto is not None and os.path.abspath(self._proyecto.ruta) == os.path.abspath(ruta):
+                raise ValueError("Ese proyecto está abierto: ciérrelo (botón Cambiar) antes de eliminarlo.")
+        destino = qp.Proyecto.mover_a_papelera(ruta)
+        return {"destino": destino}
+
+    @seguro
     def crear_proyecto(self, modo, raiz, nombre):
         raiz = (raiz or "").strip() or carpeta_por_defecto(modo)
         os.makedirs(raiz, exist_ok=True)

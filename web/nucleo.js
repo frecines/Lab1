@@ -369,3 +369,20 @@ const campo = (etiqueta, el) => [h("label", null, etiqueta), el];
 const tarjeta = (titulo, ...cont) => h("div", { class: "tarjeta" }, titulo ? h("h2", null, titulo) : null, ...cont);
 const nombreArchivo = (r) => (r || "").split(/[\\/]/).pop();
 async function abrirRuta(r) { await hacer("", () => api("abrir_ruta", r)); }
+
+
+/* Manual de las consultas: introduccion y ejemplos. ejemplos: [{clave, uso, ejemplo}]; alProbar(clave) abre esa consulta. */
+function manualConsultas(lista, ejemplos, alProbar) {
+  const filas = ejemplos.map((e) => {
+    const c = lista.find((x) => x.clave === e.clave);
+    if (!c) return null;
+    return h("tr", null, h("td", null, h("b", null, c.titulo)), h("td", null, e.uso), h("td", null, h("i", null, e.ejemplo)),
+      h("td", null, h("button", { class: "chico", onclick: () => alProbar(e.clave) }, "Probar")));
+  }).filter(Boolean);
+  return h("details", { class: "explica", open: !localStorage.getItem("qaqc_manual_consultas") },
+    h("summary", { onclick: () => { try { localStorage.setItem("qaqc_manual_consultas", "1"); } catch (e) { /* sin almacenamiento */ } } }, "ℹ Cómo usar las consultas (introducción y ejemplos)"),
+    h("p", null, "Una consulta es una lista ya preparada sobre sus resultados: responde una pregunta concreta de control de calidad (por ejemplo, «¿qué blancos fallaron?») en una tabla que puede ordenar, revisar y exportar a Excel para enviarla al laboratorio o adjuntarla a un informe."),
+    h("ol", null, h("li", null, "Elija la consulta en la lista."), h("li", null, "Ajuste el elemento (si la consulta lo permite) y, si corresponde, la versión (con cambios u original) o los batches."),
+      h("li", null, "Presione «Consultar» para verla en pantalla (se muestran hasta 500 filas) y «Exportar a Excel…» para guardar todas las filas.")),
+    h("div", { class: "tabla" }, h("table", null, h("thead", null, h("tr", null, ["Consulta", "Para qué sirve", "Ejemplo de uso", ""].map((c) => h("th", null, c)))), h("tbody", null, filas))));
+}

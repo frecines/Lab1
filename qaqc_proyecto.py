@@ -241,6 +241,19 @@ class Proyecto:
                         encontrados.append(p)
         return sorted(encontrados, key=lambda p: p.ultima_modificacion(), reverse=True)
 
+    @staticmethod
+    def mover_a_papelera(ruta):
+        """Quita un proyecto de la lista moviendo su carpeta a `_Papelera` (en la misma carpeta de proyectos): no se borra nada."""
+        ruta = os.path.abspath(ruta)
+        if not os.path.isfile(os.path.join(ruta, NOMBRE_ARCHIVO)):
+            raise ErrorProyecto("La carpeta no es un proyecto QAQC.")
+        raiz = os.path.dirname(ruta)
+        papelera = os.path.join(raiz, "_Papelera")
+        os.makedirs(papelera, exist_ok=True)
+        destino = os.path.join(papelera, f"{os.path.basename(ruta)}_{datetime.now():%Y%m%d_%H%M%S}")
+        shutil.move(ruta, destino)
+        return destino
+
     # ------------------------------------------------------------------- carpetas
     def carpeta(self, *partes):
         """Ruta dentro del proyecto (la crea si no existe)."""
