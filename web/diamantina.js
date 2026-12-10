@@ -416,6 +416,7 @@ async function ddLabSec(cont) {
   }
   if (E.avisos.length) anadir(cont, tarjeta("Advertencias", h("div", null, E.avisos.map((a) => h("p", { class: "err", style: { margin: "0 0 6px" } }, "⚠ " + a)))));
   anadir(cont, h("p", { class: "nota" }, `Resultados: ${E.entregas.join(", ") || "—"}.  Informe de ensayo: ${E.informes.join(" · ") || "sin PDF"}.`));
+  if (E.fuera) anadir(cont, tarjeta("Batches fuera del análisis", h("p", { class: "err", style: { margin: 0 } }, "⚠ " + E.fuera)));
   if (!E.resumen) { anadir(cont, h("p", { class: "nota" }, "Aún no hay pares primario–secundario (revise que el batch, las leyes del primario y los resultados del secundario compartan códigos).")); return; }
   const g = DD.labsec = DD.labsec || { tipo: 0, elem: E.elementos[0] };
   if (!E.elementos.includes(g.elem)) g.elem = E.elementos[0];

@@ -756,7 +756,7 @@ class Diamantina:
     # ------------------------------------------------------- laboratorio secundario
     def _batches_activos(self, batches):
         """Sin batches explicitos, la seleccion activa manda (si no es el alcance de Parametros)."""
-        if batches is None and self.e.seleccion.get("modo", "alcance") != "alcance" and self.e.res is not None:
+        if batches is None and self.e.res is not None:         # por defecto, los batches que se están analizando
             return {int(x) for x in self.e.res.m_original.BATCH.unique()}
         return batches
 
@@ -777,8 +777,16 @@ class Diamantina:
         pares = self._labsec_pares(batches)
         r = dls.resumen(pares)
         s = self._labsec_sondajes(batches)
+        fuera = ""
+        if not pares and ls["batch"] is not None and ls["sec"] is not None and self.e.batch is not None:
+            todos = dls.construir_pares(ls["batch"], ls["sec"], self.e.leyes, self.e.p, None, self.e.batch)
+            if todos:
+                cods = set(next(iter(todos.values())).COD_LAB.astype(str))
+                lotes = sorted({int(x) for x in self.e.batch[self.e.batch.COD_LAB.astype(str).isin(cods)].BATCH})
+                fuera = ("Hay muestras re-ensayadas, pero en batches que no están en el análisis actual: " + self.e._rangos(lotes) +
+                         ". Use el botón «Selección» para incluirlos.")
         return wu.limpiar({
-            "presente": True, "avisos": ls["avisos"], "entregas": ls["entregas"],
+            "presente": True, "fuera": fuera, "avisos": ls["avisos"], "entregas": ls["entregas"],
             "informes": [f"{i.get('informe', '')} · {i.get('laboratorio', '')} · {i.get('fecha', '')}" for i in ls["informes"]],
             "resumen": wu.a_tabla(r, semaforo=False) if len(r) else None,
             "sondajes": wu.a_tabla(s, decimales=1, semaforo=False) if len(s) else None,
