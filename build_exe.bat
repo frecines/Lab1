@@ -1,5 +1,5 @@
 @echo off
-REM Genera dist\DrillTracking\DrillTracking.exe  (requiere Python 3.10+ instalado y en el PATH)
+REM Genera dist\DrillTracking.exe, un solo archivo  (requiere Python 3.10+ instalado y en el PATH)
 setlocal
 cd /d "%~dp0"
 
@@ -16,14 +16,13 @@ echo Compilando...
 pyinstaller --noconfirm --clean DrillTracking.spec || goto :error
 
 echo Verificando el paquete (diagnostico)...
-pushd dist\DrillTracking
-DrillTracking.exe --diagnostico
+pushd dist
+start /wait "" DrillTracking.exe --diagnostico
 if exist diagnostico.txt type diagnostico.txt
 popd
 
 echo.
-echo Listo: dist\DrillTracking\DrillTracking.exe
-echo Copie toda la carpeta dist\DrillTracking (no solo el .exe).
+echo Listo: dist\DrillTracking.exe  (un solo archivo; basta copiar ese .exe)
 echo Requiere Microsoft Edge WebView2 Runtime (viene con Windows 10/11 actualizado).
 goto :fin
 

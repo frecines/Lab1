@@ -1,10 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
 # Compilar (en Windows):   pyinstaller --noconfirm DrillTracking.spec     (o ejecutar build_exe.bat)
-# Resultado:               dist\DrillTracking\DrillTracking.exe          (carpeta lista para copiar/comprimir)
-# Un solo .exe:            cambie ONEFILE a True (arranca más lento y los antivirus lo marcan más seguido).
+# Resultado (ONEFILE = True):   dist\DrillTracking.exe   (un solo archivo)
+# Si prefiere carpeta (_internal), ponga ONEFILE = False: arranca más rápido y los antivirus lo marcan menos.
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
-ONEFILE = False
+ONEFILE = True     # True = un solo DrillTracking.exe · False = carpeta con _internal (arranque más rápido)
 
 datos = [('interfaz_web', 'interfaz_web')]                 # index.html, logo.png, ico.ico
 datos += collect_data_files('matplotlib')                  # incluye backends/web_backend (gráficos WebAgg)
