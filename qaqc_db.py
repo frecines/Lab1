@@ -102,6 +102,37 @@ class BaseDatos:
         finally:
             con.close()
 
+    # ---------------------------------------------------------- consultas SQL libres (solo lectura)
+    LIMITE_SQL = 5000
+
+    def consulta_sql(self, texto, limite=None):
+        """Ejecuta UNA sentencia SELECT (o WITH ... SELECT) de solo lectura. Devuelve (columnas, filas, truncado)."""
+        limite = limite or self.LIMITE_SQL
+        t = str(texto or "").strip().rstrip(";").strip()
+        if not t:
+            raise ValueError("Escriba una consulta, por ejemplo: SELECT * FROM archivos")
+        if ";" in t:
+            raise ValueError("Escriba una sola sentencia (sin «;» en medio).")
+        if t.split(None, 1)[0].upper() not in ("SELECT", "WITH"):
+            raise ValueError("Solo se permiten consultas de lectura: la sentencia debe empezar con SELECT (o WITH).")
+        permitidas = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE}
+        with self._lectura() as con:
+            con.execute("PRAGMA query_only=ON")
+            con.set_authorizer(lambda accion, a, b, c, d: sqlite3.SQLITE_OK if accion in permitidas else sqlite3.SQLITE_DENY)
+            try:
+                cur = con.execute(t)
+                filas = cur.fetchmany(limite + 1)
+                cols = [d[0] for d in (cur.description or [])]
+            except sqlite3.Error as e:
+                raise ValueError(f"No se pudo ejecutar la consulta: {e}") from None
+        return cols, [list(f) for f in filas[:limite]], len(filas) > limite
+
+    def esquema(self):
+        """{tabla: [(columna, tipo)]} de las tablas de datos del proyecto (sin las internas de SQLite)."""
+        with self._lectura() as con:
+            tablas = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+            return {t: [(r[1], r[2]) for r in con.execute(f"PRAGMA table_info({_q(t)})")] for t in tablas}
+
     def _crear_esquema(self):
         with self._escritura() as con:
             con.executescript("""

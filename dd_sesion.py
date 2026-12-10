@@ -100,7 +100,7 @@ class Diamantina:
                 "abrir_ruta_proyecto", "abrir_entradas", "lpd_datos", "lpd_guardar", "informe_datos", "informe", "conteo_entradas", "informe_batches", "densidad_actualizar", "leyendas", "leyendas_guardar", "leyendas_importar",
                 "leyendas_plantilla", "leyendas_restablecer", "info_base", "config_exportar", "config_vista", "config_aplicar",
                 "consultas", "consulta", "consulta_exportar", "elementos",
-                "labsec_estado", "labsec_grafico", "labsec_exportar", "labsec_codigos_pdf", "labsec_agregar_codigos", "seleccion_estado", "seleccion_aplicar")
+                "sql_ejecutar", "sql_esquema", "sql_exportar", "labsec_estado", "labsec_grafico", "labsec_exportar", "labsec_codigos_pdf", "labsec_agregar_codigos", "seleccion_estado", "seleccion_aplicar")
 
     def __init__(self, proyecto, ajustes=None):
         self.estado_ = dd_estado.Estado(proyecto)
@@ -520,9 +520,19 @@ class Diamantina:
             tam = (8, 8)
         elif categoria == "★ Precedente vs blanco":
             b = dc.detalle_blancos(m, tipo, elemento, p)
-            prev = m.drop_duplicates("COD_LAB").set_index("COD_LAB")[elemento].astype(float)
-            pa = m.drop_duplicates("COD_LAB").set_index("COD_LAB").PARENT
-            b = b.assign(COD_PREC=b.COD_LAB.map(pa), prec=b.COD_LAB.map(pa).map(prev))
+            u = m.drop_duplicates("COD_LAB").set_index("COD_LAB")
+            prev, pa, tipo_de = u[elemento].astype(float), u.PARENT, u.TIPO
+
+            def anterior(cod):
+                """Muestra que precede al blanco: si es otro control (blanco, estándar, duplicado) se retrocede hasta una muestra ordinaria."""
+                p_ = pa.get(cod)
+                for _ in range(10):
+                    if p_ is None or tipo_de.get(p_) == dp.T_ASSAY or p_ not in tipo_de.index:
+                        break
+                    p_ = pa.get(p_)
+                return p_
+            ant = b.COD_LAB.map(anterior)
+            b = b.assign(COD_PREC=ant, prec=ant.map(prev))
             dibujar = lambda fig: ng.precedente_blanco(fig, b, f"{dp.CORTO[tipo]} — {elemento}: muestra precedente vs blanco", dp.UNIDAD[elemento], pie=pie)   # noqa: E731
             tam = (8, 6.5)
         elif categoria == "★ Histórico de estándares":
@@ -716,6 +726,19 @@ class Diamantina:
                 "metodo_densidad": "parafina", "recomendaciones": g("dd_informe_recom", ""),
                 "graficos": True, "anexo": True,
                 "resumen": f"{len(t1)} batches ({int(t1.BATCH.min())} al {int(t1.BATCH.max())}), {len(est.res.m_original)} muestras evaluadas"}
+
+    # ------------------------------------------------------- consultas SQL libres
+    def sql_ejecutar(self, texto):
+        cols, filas, truncado = self.e.db.consulta_sql(texto)
+        return wu.limpiar({"columnas": cols, "filas": filas, "truncado": truncado, "n": len(filas)})
+
+    def sql_esquema(self):
+        return {t: [list(c) for c in cs] for t, cs in self.e.db.esquema().items()}
+
+    def sql_exportar(self, texto, ruta):
+        cols, filas, _ = self.e.db.consulta_sql(texto)
+        pd.DataFrame(filas, columns=cols).to_excel(ruta, index=False)
+        return {"ruta": ruta, "filas": len(filas)}
 
     # ------------------------------------------------------- seleccion de muestras
     def seleccion_estado(self):

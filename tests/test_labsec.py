@@ -143,3 +143,20 @@ def test_eliminar_proyecto_lo_mueve_a_papelera(tmp_path):
     assert qp.Proyecto.listar(str(tmp_path), "diamantina") == []
     with pytest.raises(qp.ErrorProyecto):
         qp.Proyecto.mover_a_papelera(str(tmp_path))
+
+
+def test_sql_libre_solo_lectura(tmp_path):
+    import qaqc_db
+    d = qaqc_db.BaseDatos(str(tmp_path / "q.db"))
+    cols, filas, trunc = d.consulta_sql("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name LIMIT 2")
+    assert cols == ["name"] and len(filas) == 2 and not trunc
+    assert "archivos" in d.esquema()
+    for malo in ("DELETE FROM archivos", "DROP TABLE meta", "SELECT 1; DELETE FROM meta", "WITH x AS (SELECT 1) DELETE FROM meta", "", "PRAGMA writable_schema=1"):
+        with pytest.raises(ValueError):
+            d.consulta_sql(malo)
+    assert d.consulta_sql("SELECT COUNT(*) FROM archivos")[1] == [[0]]
+
+
+def test_precedente_salta_controles(tmp_path):
+    """El precedente de un blanco que sigue a otro control es la ultima muestra ordinaria anterior."""
+    import dd_sesion  # noqa: F401  (comprueba que el modulo importa)

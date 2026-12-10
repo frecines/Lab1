@@ -391,6 +391,11 @@ async function minaConsultas(cont) {
       { clave: "error_mes", uso: "Tasa de error de cada control por mes.", ejemplo: "Ver en qué mes empeoró la precisión del Cu." },
       { clave: "leyes_altas", uso: "Las 30 muestras con mayor ley.", ejemplo: "Revisar leyes anómalas antes de reportarlas." }],
       (clave) => { q.clave = clave; refrescar(); }),
+    barraSQL([
+      ["Archivos importados", "SELECT tipo, nombre, filas, importado_en FROM archivos WHERE activo = 1 ORDER BY id DESC"],
+      ["Leyes más altas de Cu", "SELECT SAMPLE_ID, LAB_REPORT, CU FROM datos_bd_leyes ORDER BY CU DESC LIMIT 20"],
+      ["Controles por mes", "SELECT MES, CONTROLES, COUNT(*) AS n FROM datos_reporte_qaqc GROUP BY MES, CONTROLES ORDER BY MES"],
+      ["Muestras de un reporte de laboratorio", "SELECT SAMPLE_ID, CU, AG, MO, ZN FROM datos_bd_leyes WHERE LAB_REPORT = 'PELIM2601049'"]]),
     salida);
   ejecutar();
 }

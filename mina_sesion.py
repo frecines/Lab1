@@ -60,7 +60,7 @@ class Mina:
                 "exportar_externo", "ratio", "informe_datos", "informe", "std_leer", "std_clave",
                 "std_importar", "std_guardar", "std_exportar", "std_historial", "abrir_resultados", "info_base",
                 "parametros", "parametros_guardar", "parametros_defecto", "elementos", "config_exportar", "config_vista", "config_aplicar",
-                "consultas", "consulta", "consulta_exportar")
+                "consultas", "consulta", "consulta_exportar", "sql_ejecutar", "sql_esquema", "sql_exportar")
 
     def __init__(self, proyecto, ajustes):
         self.proyecto, self.ajustes = proyecto, ajustes
@@ -592,6 +592,19 @@ class Mina:
         if grupo == "historico":
             return self._lista_historico()
         raise ValueError(f"Grafico desconocido: {grupo}")
+
+    # ------------------------------------------------------- consultas SQL libres
+    def sql_ejecutar(self, texto):
+        cols, filas, truncado = self.db.consulta_sql(texto)
+        return wu.limpiar({"columnas": cols, "filas": filas, "truncado": truncado, "n": len(filas)})
+
+    def sql_esquema(self):
+        return {t: [list(c) for c in cs] for t, cs in self.db.esquema().items()}
+
+    def sql_exportar(self, texto, ruta):
+        cols, filas, _ = self.db.consulta_sql(texto)
+        pd.DataFrame(filas, columns=cols).to_excel(ruta, index=False)
+        return {"ruta": ruta, "filas": len(filas)}
 
     def graficos(self, grupo, clave=None):
         """Todos los graficos de un boton (una pestana por elemento), listos para mostrar."""

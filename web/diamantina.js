@@ -585,6 +585,13 @@ async function ddConsultas(cont) {
       { clave: "controles_sondaje", uso: "Cuántas muestras de cada tipo hay por sondaje.", ejemplo: "Verificar que un sondaje corto tiene su estándar, blanco y duplicado." },
       { clave: "leyes_altas", uso: "Las 30 muestras ordinarias con mayor ley.", ejemplo: "Revisar que las leyes más altas no sean errores de digitación o contaminación." }],
       (clave) => { q.clave = clave; refrescar(); }),
+    barraSQL([
+      ["Archivos importados", "SELECT tipo, nombre, filas, importado_en FROM archivos WHERE activo = 1 ORDER BY id DESC"],
+      ["Muestras del batch por tipo de control", "SELECT QC, COUNT(*) AS n FROM datos_batch GROUP BY QC ORDER BY n DESC"],
+      ["Muestras de un sondaje", "SELECT BATCH, HOLE_NUMBER, Depth_From, Depth_To, QC, \"MUESTRA LAB2\" FROM datos_batch WHERE HOLE_NUMBER = 'MR25007-11'"],
+      ["Resultados de laboratorio de una muestra", "SELECT cod_lab, variable, metodo, valor FROM lab_valores WHERE cod_lab = '26200821'"],
+      ["Muestras con Cu mayor a 1 % (nivel traza)", "SELECT cod_lab, CAST(valor AS REAL) AS cu FROM lab_valores WHERE variable = 'Cu' AND metodo LIKE 'G0125%' AND CAST(valor AS REAL) > 1 ORDER BY cu DESC"],
+      ["Muestras enviadas al laboratorio secundario por tipo", "SELECT QAQC, COUNT(*) AS n FROM datos_labsec_batch GROUP BY QAQC"]]),
     selB ? h("details", { style: { margin: "6px 0 10px" } }, h("summary", null, h("label", null, limitar, " Limitar a los batches marcados")), selB.el) : null,
     salida);
   if (selB) ejecutar();

@@ -202,9 +202,9 @@ function acercaDe() {
       h("p", { style: { marginTop: "18px", fontSize: "16px" } }, "Desarrollado por ", h("b", null, "Felix Recines Trinidad"))),
     botones: [{ texto: "Cerrar", valor: null, primario: true }] });
 }
-const botonAcerca = () => h("div", { class: "botones-cab" },
+const botonAcerca = (conAcerca = true) => h("div", { class: "botones-cab" },
   h("button", { onclick: abrirEstilo, title: "Tamaño de puntos y textos, sombreado y códigos de los gráficos" }, "Estilo de gráficos"),
-  h("button", { onclick: acercaDe, title: "Acerca de" }, "Acerca de"));
+  conAcerca ? h("button", { onclick: acercaDe, title: "Acerca de" }, "Acerca de") : null);       // dentro de un modulo, el logo abre «Acerca de»
 
 /* ------------------------------------------------------------ colores de la interfaz (temas del kit) */
 const TEMAS_COLOR = [["base", "Azul (predeterminado)"], ["esmeralda", "Esmeralda"], ["grafito", "Grafito"], ["burdeos", "Burdeos"]];
@@ -330,7 +330,7 @@ function montarModulo({ marca, sub, nombreProyecto, paginas, inicio = 0, accesos
     h("div", { class: "abajo" }, h("button", { class: "nav-item", style: { background: "none" }, title: "Cambiar de proyecto o de módulo", onclick: cambiarProyecto }, icono("cambiar", 22), h("span", { class: "et" }, "Cambiar"))));
   const cont = h("div", { class: "pagina" });
   const titulo = h("h1", null, paginas[inicio].nombre);
-  const top = h("div", { class: "top" }, h("div", { class: "titulos" }, titulo, h("p", { class: "sub" }, `${marca} · ${nombreProyecto}`)), h("div", { class: "espacio" }), botonAcerca());
+  const top = h("div", { class: "top" }, h("div", { class: "titulos" }, titulo, h("p", { class: "sub" }, `${marca} · ${nombreProyecto}`)), h("div", { class: "espacio" }), botonAcerca(false));
   vaciar($("#raiz")).append(h("div", { class: "app" }, lateral, h("div", { class: "contenido principal" }, top, cinta(accesos), cont)));
   Modulo.cont = cont; Modulo.lateral = lateral; Modulo.titulo = titulo;
   return irA(inicio);
@@ -385,4 +385,54 @@ function manualConsultas(lista, ejemplos, alProbar) {
     h("ol", null, h("li", null, "Elija la consulta en la lista."), h("li", null, "Ajuste el elemento (si la consulta lo permite) y, si corresponde, la versión (con cambios u original) o los batches."),
       h("li", null, "Presione «Consultar» para verla en pantalla (se muestran hasta 500 filas) y «Exportar a Excel…» para guardar todas las filas.")),
     h("div", { class: "tabla" }, h("table", null, h("thead", null, h("tr", null, ["Consulta", "Para qué sirve", "Ejemplo de uso", ""].map((c) => h("th", null, c)))), h("tbody", null, filas))));
+}
+
+
+/* Consulta SQL libre sobre la base de datos del proyecto (solo lectura). ejemplos: [[titulo, sql]] */
+function barraSQL(ejemplos) {
+  const caja = h("textarea", { rows: 3, spellcheck: false, placeholder: "Escriba su consulta, por ejemplo:  SELECT * FROM archivos ORDER BY id DESC LIMIT 20   (Ctrl+Intro para ejecutar)", onkeydown: (ev) => { if (ev.key === "Enter" && ev.ctrlKey) { ev.preventDefault(); ejecutar(); } }, style: { flex: 1, fontFamily: "monospace", minHeight: "64px" } });
+  const salida = h("div");
+  let ultima = "";
+  const ejecutar = async () => {
+    const t = caja.value.trim();
+    if (!t) return aviso("Escriba una consulta SQL.", "error");
+    let r;
+    try { r = await api("llamar", "sql_ejecutar", [t]); } catch (e) { vaciar(salida).append(h("p", { class: "err" }, "⚠ " + e.message)); return; }
+    ultima = t;
+    vaciar(salida);
+    anadir(salida, h("p", { class: "sub" }, `${r.n.toLocaleString("es-PE")} filas` + (r.truncado ? " (se muestran las primeras; agregue LIMIT o filtre con WHERE)" : "")),
+      r.n ? h("div", { class: "tabla", style: { maxHeight: "420px" } }, h("table", null, h("thead", null, h("tr", null, r.columnas.map((c) => h("th", null, c)))),
+        h("tbody", null, r.filas.slice(0, 500).map((f) => h("tr", null, f.map((v) => h("td", { class: typeof v === "number" ? "n" : "" }, v === null ? "" : String(v)))))))) : h("p", { class: "nota" }, "La consulta no devolvió filas."));
+  };
+  const ayuda = async () => {
+    let esq = {};
+    try { esq = await api("llamar", "sql_esquema", []); } catch (e) { esq = {}; }
+    const poner = (t) => { caja.value = t; caja.focus(); cerrar(); };
+    const clausulas = [["SELECT col1, col2 …", "Qué columnas quiere ver (* = todas)."], ["FROM tabla", "De qué tabla se leen los datos."], ["WHERE condición", "Filtra filas: WHERE BATCH = 7 AND QC LIKE 'Blanco%'."],
+      ["GROUP BY col", "Agrupa filas para contar o sumar: SELECT QC, COUNT(*) FROM … GROUP BY QC."], ["ORDER BY col [DESC]", "Ordena el resultado (DESC = de mayor a menor)."], ["LIMIT n", "Muestra solo las primeras n filas."],
+      ["JOIN tabla ON a = b", "Une dos tablas por una columna en común."], ["COUNT(*), SUM(), AVG(), MIN(), MAX()", "Funciones para contar, sumar, promediar y hallar extremos."],
+      ["LIKE 'texto%' · IN (…) · BETWEEN a AND b", "Comparaciones de texto, listas y rangos."], ["DISTINCT", "Quita valores repetidos: SELECT DISTINCT QC FROM …"]];
+    const ej = (ejemplos || []).map(([t, q]) => h("div", { class: "it", style: { cursor: "pointer" }, onclick: () => poner(q) }, h("b", null, t), h("div", { class: "nota", style: { fontFamily: "monospace" } }, q)));
+    const tablas = Object.entries(esq).map(([t, cols]) => h("details", null, h("summary", null, h("b", { style: { cursor: "pointer" }, onclick: (ev) => { ev.preventDefault(); poner(`SELECT * FROM ${t} LIMIT 50`); } }, t), ` (${cols.length} columnas)`),
+      h("div", { class: "nota", style: { fontFamily: "monospace" } }, cols.map(([c, ty]) => `${c} ${ty}`).join(" · "))));
+    const cuerpo = h("div", { style: { maxHeight: "68vh", overflow: "auto" } },
+      h("p", { class: "nota" }, "Escriba una sentencia SELECT sobre la base de datos del proyecto (solo lectura: no puede modificar nada). Haga clic en un ejemplo o en el nombre de una tabla para copiarlo a la barra."),
+      h("h3", null, "Cláusulas más usadas"),
+      h("div", { class: "tabla" }, h("table", null, h("thead", null, h("tr", null, h("th", null, "Cláusula"), h("th", null, "Para qué sirve"))), h("tbody", null, clausulas.map(([a, b]) => h("tr", null, h("td", { style: { fontFamily: "monospace", whiteSpace: "nowrap" } }, a), h("td", { style: { whiteSpace: "normal" } }, b)))))),
+      h("h3", null, "Ejemplos (clic para usar)"), h("div", { class: "lista" }, ej),
+      h("h3", null, "Tablas y columnas disponibles"), h("div", null, tablas));
+    const m = abrirModal({ titulo: "Ayuda de consultas SQL", cuerpo, clase: "ancho", botones: [{ texto: "Cerrar", valor: null, primario: true }] });
+    var cerrar = () => m.cerrar(null);
+  };
+  return h("details", { class: "explica", open: true },
+    h("summary", null, "⌕ Consulta SQL libre (avanzado)"),
+    h("div", { class: "fila", style: { alignItems: "flex-start", margin: "8px 0" } }, caja,
+      h("button", { class: "pri", onclick: ejecutar, title: "Ejecutar la consulta (Ctrl+Intro)" }, "Ejecutar"),
+      h("button", { onclick: async () => {
+        const t = caja.value.trim(); if (!t) return aviso("Escriba una consulta SQL.", "error");
+        const ruta = await hacer("", () => api("dialogo_guardar", "Consulta_SQL.xlsx", "excel")); if (!ruta) return;
+        const r = await hacer("Exportando…", () => llamar("sql_exportar", t, ruta)); if (r) aviso(`Exportado (${r.filas} filas): ${r.ruta}`, "ok", 8000);
+      } }, "Exportar a Excel…"),
+      h("button", { class: "chico", onclick: ayuda, title: "Ayuda: cláusulas, ejemplos y tablas disponibles", style: { borderRadius: "50%", width: "34px", height: "34px", fontWeight: "700", border: "1px solid var(--borde)", background: "var(--card)" } }, "?")),
+    salida);
 }
