@@ -8123,7 +8123,63 @@ def _iniciar(app, ventana):
     _Puente.llamar("estadoInicial", Api(app).estado())
 
 
+def _diagnostico():
+    """`DrillTracking.exe --diagnostico`: comprueba que el paquete trae todo (interfaz, estáticos de WebAgg, librerías) y
+    escribe el resultado en diagnostico.txt (el .exe no tiene consola). Útil para validar un ejecutable recién generado."""
+    lineas = [f"DRILLTRACKING {VERSION_APP} | Python {sys.version.split()[0]} | {sys.platform}"]
+    ok_total = True
+
+    def anotar(nombre, bien, detalle=""):
+        nonlocal ok_total
+        ok_total &= bool(bien)
+        lineas.append(f"[{'OK' if bien else 'FALLA'}] {nombre} {detalle}")
+    ruta = _ruta_interfaz()
+    for archivo in ("index.html", "logo.png", "ico.ico"):
+        anotar(f"interfaz_web/{archivo}", (ruta.parent / archivo).exists(), str(ruta.parent / archivo))
+    try:
+        import matplotlib.backends.backend_webagg_core as core
+        estatico = Path(core.FigureManagerWebAgg.get_static_file_path())
+        anotar("WebAgg: js/mpl.js", (estatico / "js" / "mpl.js").exists(), str(estatico))
+        anotar("WebAgg: single_figure.html", (estatico / "single_figure.html").exists())
+        import tornado.websocket  # noqa
+        anotar("tornado", True)
+    except Exception as e:
+        anotar("WebAgg / tornado", False, repr(e))
+    for modulo in ("webview", "scipy.interpolate", "ezdxf", "mplcursors", "docx", "openpyxl", "pandas"):
+        try:
+            __import__(modulo)
+            anotar(f"import {modulo}", True)
+        except Exception as e:
+            anotar(f"import {modulo}", False, repr(e))
+    try:
+        import docx
+        docx.Document()
+        anotar("python-docx: plantilla por defecto", True)
+    except Exception as e:
+        anotar("python-docx: plantilla por defecto", False, repr(e))
+    try:
+        plt.switch_backend("webagg")
+        figura = plt.figure()
+        figura.savefig(io.BytesIO(), format="png")
+        plt.close(figura)
+        anotar("matplotlib WebAgg: figura y guardado PNG", True)
+    except Exception as e:
+        anotar("matplotlib WebAgg: figura y guardado PNG", False, repr(e))
+    lineas.append("RESULTADO: " + ("TODO OK" if ok_total else "HAY FALLAS"))
+    texto = "\n".join(lineas)
+    try:
+        Path("diagnostico.txt").write_text(texto, encoding="utf-8")
+    except Exception:
+        pass
+    print(texto)
+    return ok_total
+
+
 def main():
+    if sys.stdout is None:  # .exe sin consola: print()/traceback no deben fallar
+        sys.stdout = sys.stderr = open(os.devnull, "w")
+    if "--diagnostico" in sys.argv:
+        sys.exit(0 if _diagnostico() else 1)
     if webview is None:
         sys.exit("Falta instalar pywebview (interfaz de la aplicación).\n  pip install pywebview")
     sys.excepthook = manejar_excepcion_global
