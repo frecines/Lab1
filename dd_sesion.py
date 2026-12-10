@@ -883,6 +883,8 @@ class Diamantina:
             hecho.append(dx.exportar_excel(hojas, os.path.join(resultados, f"Resultados_QAQC_{sello}.xlsx")))
         for con, sufijo in versiones:
             graficos = [g for g in dx.catalogo(res, con, rr, dens) if g.categoria in categorias]
+            if dlp.CATEGORIA in categorias:           # hiperbola, RMA y graficos informativos del laboratorio secundario
+                graficos += dlp.catalogo(self._labsec_pares(sel), est.p)
             hecho += dx.exportar_pngs(graficos, os.path.join(resultados, "Graficos", sufijo + ("_" + dd_informe.etiqueta_batches(sel) if sel else "")), 200)
         self.proyecto.registrar("Exportacion", f"{len(hecho)} archivos en Resultados")
         return {"archivos": [os.path.relpath(a, self.proyecto.ruta) for a in hecho],

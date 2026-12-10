@@ -287,11 +287,11 @@ def grafico_rma(fig, pares, etiqueta, unidad, sesgo):
     ax = eg.preparar(fig, derecha=0.96)
     lim = float(max(x.max(), y.max())) * 1.03
     ax.plot([0, lim], [0, lim], color=eg.SUAVE, linestyle="--", linewidth=eg.lw(1), zorder=1)
-    puntos = eg.puntos(ax, x, y, eg.AZUL)
+    puntos = eg.puntos(ax, x, y, eg.AZUL, tam=30, zorder=5)
     pendiente, intercepto = recta_rma(x, y)
     if np.isfinite(pendiente):
         xr = np.array([x.min(), x.max()])
-        ax.plot(xr, intercepto + pendiente * xr, color=eg.ROJO, linewidth=eg.lw(1.5), zorder=3)
+        ax.plot(xr, intercepto + pendiente * xr, color=eg.ROJO, linewidth=eg.lw(1.1), alpha=0.8, zorder=2)
     _tooltip(fig, puntos, lambda i: f"SAMPLE_ID: {pares['SAMPLE_ID'].iloc[i]}\n"
                                     f"{etiqueta} SGS: {_fmt(x.iloc[i])}\n"
                                     f"{etiqueta} Cert: {_fmt(y.iloc[i])}")

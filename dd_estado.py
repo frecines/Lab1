@@ -276,10 +276,23 @@ class Estado:
             raise ValueError("La selección no contiene muestras.")
         return b, dict(p, batch_desde=int(lotes.min()), batch_hasta=int(lotes.max()))
 
+    @staticmethod
+    def _rangos(lotes):
+        """[19, 20, 21, 25] -> '19–21, 25'."""
+        v, partes = sorted({int(x) for x in lotes}), []
+        i = 0
+        while i < len(v):
+            j = i
+            while j + 1 < len(v) and v[j + 1] == v[j] + 1:
+                j += 1
+            partes.append(str(v[i]) if i == j else f"{v[i]}–{v[j]}")
+            i = j + 1
+        return ", ".join(partes)
+
     def texto_seleccion(self):
         s = self.seleccion
         return {"alcance": "Alcance de Parámetros", "todo": "Todos los batches",
-                "batch": "Batches " + ", ".join(str(x) for x in sorted(int(v) for v in s.get("batches", []))),
+                "batch": "Batches " + self._rangos(s.get("batches", [])),
                 "codigo": f"Códigos {s.get('desde') or '…'} a {s.get('hasta') or '…'}"}[s.get("modo", "alcance")]
 
     def recalcular(self):

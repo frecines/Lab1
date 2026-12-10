@@ -64,14 +64,14 @@ def rma(fig, d, e, p, nombres=(PRI, SEC)):
     x, y = d.x_pri, d.y_sec
     ax = eg.preparar(fig, derecha=0.965)
     lim = float(max(x.max(), y.max())) * 1.03
-    ax.plot([0, lim], [0, lim], color=eg.SUAVE, linestyle="--", linewidth=eg.lw(1), zorder=1)
-    pt = eg.puntos(ax, x, y, eg.AZUL)
+    ax.plot([0, lim], [0, lim], color=eg.SUAVE, linestyle="--", linewidth=eg.lw(0.9), zorder=1)
+    pt = eg.puntos(ax, x, y, eg.AZUL, tam=30, zorder=5)          # los puntos van por encima de la recta
     qp._tooltip(fig, pt, lambda i: f"{d.COD_LAB.iloc[i]} / {d.COD_LAB_SEC.iloc[i]}\n{nombres[0]}: {_f(x.iloc[i])}\n{nombres[1]}: {_f(y.iloc[i])}")
     pend, inter = dls.recta_rma(x, y)
     r = np.corrcoef(x, y)[0, 1] if x.std() > 0 and y.std() > 0 else np.nan
     if np.isfinite(pend):
         xr = np.array([x.min(), x.max()])
-        ax.plot(xr, inter + pend * xr, color=eg.ROJO, linewidth=eg.lw(1.5), zorder=3)
+        ax.plot(xr, inter + pend * xr, color=eg.ROJO, linewidth=eg.lw(1.1), alpha=0.8, zorder=2)
     s = dls.sesgo_rma(x, y)
     clase = dls.clase_sesgo(s)
     ax.set_xlim(0, lim)
@@ -81,6 +81,10 @@ def rma(fig, d, e, p, nombres=(PRI, SEC)):
     signo = "+" if inter >= 0 else "−"
     ec = f"y = {pend:.4f}x {signo} {abs(inter):.4f}   R² = {r ** 2:.4f}" if np.isfinite(pend) and np.isfinite(r) else ""
     ax.annotate(ec, xy=(0.03, 0.96), xycoords="axes fraction", va="top", fontsize=eg.fs(8.5), color=eg.ROJO)
+    n_err = int(d.error.sum())
+    ax.text(0.97, 0.04, f"Pares {len(d)}\nPares aceptables {len(d) - n_err}\nPares con error {n_err}\nTasa de error {n_err / len(d) * 100:.1f} %",
+            transform=ax.transAxes, ha="right", va="bottom", fontsize=eg.fs(8.5), color=eg.TINTA, linespacing=1.4,
+            bbox=dict(boxstyle="round,pad=0.5", fc="white", ec=eg.BORDE, alpha=0.95), zorder=6)
     eg.cabecera(fig, titulo, "Tendencia RMA frente a la línea Y = X",
                 [(f"Sesgo {s:+.2f} %", eg.color_clase(clase.upper())), (clase, eg.color_clase(clase.upper())), (f"N {len(d)}", eg.SUAVE)])
     eg.pie(fig, "Línea roja: tendencia RMA · Línea gris: Y = X")

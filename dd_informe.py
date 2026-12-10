@@ -709,7 +709,7 @@ def generar(ruta, est, datos, incluir_graficos=True, incluir_anexo=True, avance=
 
     # ---- 4. laboratorio secundario (solo si hay datos)
     lab_sec = _seccion_labsec(inf, est, c, incluir_graficos, avance, hecho, total_fig)
-    num_concl = "5.0" if lab_sec else "4.0"
+    num_concl = "5.0" if lab_sec is not None else "4.0"
 
     # ---- conclusiones
     inf.p("sec", f"{num_concl} CONCLUSIONES Y RECOMENDACIONES")
@@ -855,7 +855,14 @@ def _seccion_labsec(inf, est, c, incluir_graficos, avance, hecho, total_fig):
     batches = {int(x) for x in res.m_original.BATCH.unique()}
     pares = dls.construir_pares(ls["batch"], ls["sec"], est.leyes, p, batches, est.batch) if ls["batch"] is not None and ls["sec"] is not None else {}
     if not pares:
-        return None
+        todos = dls.construir_pares(ls["batch"], ls["sec"], est.leyes, p, None, est.batch) if ls["batch"] is not None and ls["sec"] is not None else {}
+        if not todos:
+            return None
+        lotes = sorted({int(x) for x in pd.to_numeric(est.batch[est.batch.COD_LAB.astype(str).isin(set(next(iter(todos.values())).COD_LAB.astype(str)))].BATCH)})
+        inf.p("sec", "4.0 DETERMINACIÓN DEL NIVEL DE PRECISIÓN LABORATORIO PRIMARIO – LABORATORIO SECUNDARIO")
+        inf.p("texto", "[Hay muestras re-ensayadas en el laboratorio secundario, pero ninguna pertenece a los batches de este informe. "
+                       f"Están en los batches {', '.join(map(str, lotes))}: incluya esos batches al generar el informe para ver los gráficos de hipérbola y RMA.]")
+        return ""
     r = dls.resumen(pares).set_index("Elemento")
     suj = dls.sondajes_est(est, batches)
     n_sec = int(suj["Muestras Assay Lab. Secundario"].sum()) if len(suj) else max(len(d) for d in pares.values())

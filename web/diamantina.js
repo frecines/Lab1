@@ -50,28 +50,47 @@ async function ddSeleccion() {
   const E = await hacer("", () => llamar("seleccion_estado"));
   if (!E) return;
   if (!E.batches.length) return aviso("Cargue el batch y las leyes primero.");
-  let modo = E.seleccion.modo;
-  const marcados = new Set((E.seleccion.batches && E.seleccion.batches.length ? E.seleccion.batches : E.batches.filter((x) => x.en_alcance).map((x) => x.batch)));
-  const checks = {};
-  const desde = h("input", { value: E.seleccion.desde || "", placeholder: "código inicial", style: { width: "150px" } });
-  const hasta = h("input", { value: E.seleccion.hasta || "", placeholder: "código final", style: { width: "150px" } });
-  const tablaB = h("div", { class: "tabla", style: { maxHeight: "260px" } }, h("table", null,
+  const validos = E.batches.filter((x) => x.con_resultados > 0);
+  const marcados = new Set(E.seleccion.modo === "batch" && E.seleccion.batches.length ? E.seleccion.batches : validos.filter((x) => x.en_alcance).map((x) => x.batch));
+  const checks = {}, radios = {};
+  let ultimo = null;
+  const desde = h("input", { value: E.seleccion.desde || "", placeholder: "código inicial", style: { width: "150px" }, oninput: () => (radios.codigo.checked = true) });
+  const hasta = h("input", { value: E.seleccion.hasta || "", placeholder: "código final", style: { width: "150px" }, oninput: () => (radios.codigo.checked = true) });
+  const cuenta = h("span", { class: "nota" });
+  const pintarCuenta = () => (cuenta.textContent = `${marcados.size} batches marcados · ${validos.filter((x) => marcados.has(x.batch)).reduce((a, x) => a + x.con_resultados, 0).toLocaleString("es-PE")} muestras`);
+  const poner = (fn) => { validos.forEach((x) => { fn(x) ? marcados.add(x.batch) : marcados.delete(x.batch); checks[x.batch].checked = marcados.has(x.batch); }); radios.batch.checked = true; pintarCuenta(); };
+  const tablaB = h("div", { class: "tabla", style: { maxHeight: "250px" } }, h("table", null,
     h("thead", null, h("tr", null, ["", "Batch", "Muestras", "Con resultados", "Códigos"].map((c) => h("th", null, c)))),
     h("tbody", null, E.batches.map((x) => h("tr", { style: { opacity: x.con_resultados ? 1 : 0.5 } },
       h("td", null, (checks[x.batch] = h("input", { type: "checkbox", checked: marcados.has(x.batch), disabled: !x.con_resultados,
-        onchange: (ev) => { modo = "batch"; marcar(); ev.target.checked ? marcados.add(x.batch) : marcados.delete(x.batch); } }))),
+        onclick: (ev) => {                       // Mayús + clic marca todo el tramo desde el último clic
+          const marca = ev.target.checked;
+          if (ev.shiftKey && ultimo !== null) {
+            const a = Math.min(ultimo, x.batch), z = Math.max(ultimo, x.batch);
+            validos.filter((y) => y.batch >= a && y.batch <= z).forEach((y) => { marca ? marcados.add(y.batch) : marcados.delete(y.batch); checks[y.batch].checked = marca; });
+          } else marca ? marcados.add(x.batch) : marcados.delete(x.batch);
+          ultimo = x.batch; radios.batch.checked = true; pintarCuenta();
+        } }))),
       h("td", null, x.batch), h("td", { class: "n" }, x.muestras), h("td", { class: "n" }, x.con_resultados), h("td", null, `${x.desde} – ${x.hasta}`))))));
-  const opciones = [["alcance", "Alcance de Parámetros (lo habitual)"], ["todo", "Todos los batches"], ["batch", "Solo los batches marcados"], ["codigo", "Un rango de códigos de muestra"]];
-  const radios = {};
-  const marcar = () => Object.entries(radios).forEach(([k, r]) => (r.checked = k === modo));
-  const fila = (k, t, extra) => h("div", { class: "fila", style: { margin: "4px 0" } }, h("label", null, (radios[k] = h("input", { type: "radio", name: "selmodo", checked: modo === k, onchange: () => { modo = k; } })), " " + t), extra || null);
+  const fila = (k, t, extra) => h("div", { class: "fila", style: { margin: "4px 0" } },
+    h("label", null, (radios[k] = h("input", { type: "radio", name: "selmodo", checked: E.seleccion.modo === k })), " " + t), extra || null);
+  const dB1 = h("input", { style: { width: "70px" }, placeholder: "desde", inputMode: "numeric" }), dB2 = h("input", { style: { width: "70px" }, placeholder: "hasta", inputMode: "numeric" });
+  const herramientas = h("div", { class: "fila", style: { margin: "4px 0" } },
+    h("button", { class: "chico", onclick: () => poner(() => true) }, "Marcar todos"), h("button", { class: "chico", onclick: () => poner(() => false) }, "Quitar todos"),
+    h("button", { class: "chico", onclick: () => poner((x) => !marcados.has(x.batch)) }, "Invertir"),
+    h("button", { class: "chico", onclick: () => poner((x) => x.en_alcance) }, "Alcance de Parámetros"), h("span", { class: "espacio" }),
+    "Rango de batches:", dB1, "al", dB2,
+    h("button", { class: "chico", title: "Marca solo ese rango", onclick: () => { const a = +dB1.value, z = +dB2.value; if (a && z) poner((x) => x.batch >= a && x.batch <= z); } }, "Marcar rango"),
+    h("button", { class: "chico", title: "Agrega ese rango a lo ya marcado", onclick: () => { const a = +dB1.value, z = +dB2.value; if (a && z) poner((x) => marcados.has(x.batch) || (x.batch >= a && x.batch <= z)); } }, "Agregar rango"));
   const cuerpo = h("div", null,
-    h("p", { class: "nota" }, "Elija qué muestras entran al QAQC: todo o por partes. Las tablas, gráficos, consultas y el Excel usan esta selección; el informe Word propone los mismos batches (allí puede cambiarlos)."),
-    fila("alcance", opciones[0][1]), fila("todo", opciones[1][1]), fila("batch", opciones[2][1]),
-    tablaB, h("div", { style: { height: "8px" } }),
-    fila("codigo", opciones[3][1], h("span", null, "de ", desde, " a ", hasta)));
-  const r = await abrirModal({ titulo: "Selección de muestras para el QAQC", cuerpo, clase: "ancho", botones: [{ texto: "Cancelar", valor: null }, { texto: "Aplicar", valor: true, primario: true }] });
+    h("p", { class: "nota" }, "Elija qué muestras entran al QAQC: todo o por partes. Las tablas, gráficos, consultas y el Excel usan esta selección; el informe Word propone los mismos batches (allí puede cambiarlos). Consejo: en la lista, Mayús + clic marca o desmarca un tramo completo."),
+    fila("alcance", "Alcance de Parámetros (lo habitual)"), fila("todo", "Todos los batches"), fila("batch", "Solo los batches marcados", cuenta),
+    herramientas, tablaB, h("div", { style: { height: "8px" } }),
+    fila("codigo", "Un rango de códigos de muestra", h("span", null, "de ", desde, " a ", hasta)));
+  pintarCuenta();
+  const r = await abrirModal({ titulo: "Selección de muestras para el QAQC", cuerpo, clase: "ancho", botones: [{ texto: "Cancelar", valor: null }, { texto: "Aplicar", valor: true, primario: true }] }).promesa;
   if (!r) return;
+  const modo = Object.keys(radios).find((k) => radios[k].checked) || "alcance";
   const x = await hacer("Recalculando…", () => llamar("seleccion_aplicar", modo, [...marcados], desde.value, hasta.value));
   if (x) { aviso("Selección aplicada: " + x.texto, "ok"); refrescar(); }
 }
@@ -535,7 +554,7 @@ async function ddConsultas(cont) {
 
 /* ------------------------------------------------------------ exportar */
 async function ddExportar(cont) {
-  const cats = ["Duplicados", "Blancos", "Estándares", "LPD", "Round Robin", "Densidad"], marcas = {};
+  const cats = ["Duplicados", "Blancos", "Estándares", "LPD", "Round Robin", "Densidad", "Lab. secundario"], marcas = {};
   const excel = h("input", { type: "checkbox", checked: true });
   const ver = selectorDe(["Con cambios", "Original (sin cambios)", "Ambas versiones"], "Con cambios", () => {});
   const lista = h("div", { class: "lista", style: { maxHeight: "260px" } });
@@ -545,7 +564,7 @@ async function ddExportar(cont) {
   anadir(cont, h("h1", null, "Exportar"), h("p", { class: "sub" }, "Destino: " + DD.info.resultados),
     selB ? tarjeta("Batches a exportar", selB.el) : null,
     tarjeta("Qué exportar", h("p", null, h("label", null, excel, " Libro de Excel con todas las tablas (T1–T7, sin ajustes, ajustes, parámetros, Round Robin, datos)")),
-      cats.map((c) => h("p", { style: { margin: "4px 0" } }, h("label", null, (marcas[c] = h("input", { type: "checkbox", checked: ["Duplicados", "Blancos", "Estándares"].includes(c) })), " Gráficos PNG: " + c))),
+      cats.map((c) => h("p", { style: { margin: "4px 0" } }, h("label", null, (marcas[c] = h("input", { type: "checkbox", checked: ["Duplicados", "Blancos", "Estándares", "Lab. secundario"].includes(c) })), " Gráficos PNG: " + c + (c === "Lab. secundario" ? " (hipérbola, RMA, Q-Q, RD y Bland-Altman; si no hay datos no se genera nada)" : "")))),
       h("div", { class: "fila", style: { marginTop: "10px" } }, "Versión de los gráficos", ver)),
     tarjeta("Informe Word (REPORTE QA/QC)", h("p", { class: "nota" }, "Genera el informe con el formato del modelo: resumen, tablas 1 a 7, textos con las cifras calculadas, gráficos, densidad, conclusiones y Anexo 1. Los comentarios que no se pueden deducir de los datos se escriben en el formulario."),
       h("button", { class: "pri", onclick: ddInforme }, "Generar informe Word…")),
