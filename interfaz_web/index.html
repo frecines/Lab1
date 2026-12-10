@@ -42,6 +42,7 @@
 <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5a2 2 0 012-2h13v15H6a2 2 0 00-2 2zM4 20a2 2 0 012-2h13v3H6a2 2 0 01-2-1z"/><path d="M9 7h6"/></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 10-10"/></symbol>
 <symbol id="i-open" viewBox="0 0 24 24"><path d="M14 4h6v6M10 14L20 4M18 14v5a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h5"/></symbol>
+<symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></symbol>
 </defs></svg>
 
 <div class="app">
@@ -64,6 +65,7 @@
       <h1 id="titulo-vista">Inicio</h1>
       <label class="buscar"><svg class="ic"><use href="#i-search"/></svg><input id="busca-global" placeholder="Buscar observaciones: sondaje, hoja, máquina…" autocomplete="off"></label>
       <span class="espacio"></span>
+      <button class="guia-btn claro-b" id="btn-recorrido" title="Recorrido guiado paso a paso"><svg class="ic"><use href="#i-flag"/></svg>Recorrido</button>
       <button class="guia-btn" id="btn-guia" title="Qué archivos cargar y en qué orden"><svg class="ic"><use href="#i-book"/></svg>Guía inicial</button>
       <button class="icono-top" id="btn-campana" title="Observaciones de prioridad alta"><svg class="ic"><use href="#i-bell"/></svg><span class="punto" id="campana-n"></span></button>
       <button class="credito" id="btn-credito" title="Acerca de" aria-label="Acerca de"><span class="av">?</span></button>
@@ -72,6 +74,15 @@
     <main>
       <!-- ============ INICIO ============ -->
       <section class="vista activa" id="vista-operacion">
+        <div class="seccion-t seccion-inicio" id="entradas-t"><span><i class="empieza">Empieza aquí</i>Entradas</span><small>Carga 1 → 2 → 3 en orden · el resto es opcional · ver Guía inicial</small></div>
+        <div class="rejilla g5 entradas" id="entradas">
+          <button class="accion" data-accion="Reportes"><i class="paso-n">1</i><span class="ico" style="background:var(--p-naranja)"><svg class="ic"><use href="#i-folder"/></svg></span><b>Carpeta Reportes</b><small>Lee los reportes de turno</small></button>
+          <button class="accion" data-accion="CtrlProceso"><i class="paso-n">2</i><span class="ico" style="background:var(--p-verde)"><svg class="ic"><use href="#i-sheet"/></svg></span><b>Control de Proceso</b><small>Excel de seguimiento DDH</small></button>
+          <button class="accion" data-accion="PlanPerf"><i class="paso-n">3</i><span class="ico" style="background:var(--p-lila)"><svg class="ic"><use href="#i-trend"/></svg></span><b>Plan Perforación (m)</b><small>Excel del plan (Curva S)</small></button>
+          <button class="accion" data-accion="FileAlmacen"><i class="paso-n opc">Opcional</i><span class="ico" style="background:var(--p-amarillo)"><svg class="ic"><use href="#i-box"/></svg></span><b>Archivo Almacén</b><small>GeoCore</small></button>
+          <button class="accion" data-accion="Topografia"><i class="paso-n opc">Opcional</i><span class="ico" style="background:var(--p-gris)"><svg class="ic"><use href="#i-mountain"/></svg></span><b>Carpeta Topo</b><small>Topografía / collares</small></button>
+        </div>
+
         <div class="dash1">
           <div class="hero-grad">
             <div class="tit"><span>Metros perforados</span><span id="h-corte"></span></div>
@@ -108,15 +119,6 @@
               <button class="claro" data-accion="WordReport"><svg class="ic"><use href="#i-doc"/></svg>Generar Reporte Semanal</button>
             </div>
           </div>
-        </div>
-
-        <div class="seccion-t"><span>Entradas</span><small>Paso 1 a 3 = flujo principal · ver Guía inicial</small></div>
-        <div class="rejilla g5">
-          <button class="accion" data-accion="Reportes"><span class="ico" style="background:var(--p-naranja)"><svg class="ic"><use href="#i-folder"/></svg></span><b>Carpeta Reportes</b><small>1.º: lee los reportes de turno</small></button>
-          <button class="accion" data-accion="CtrlProceso"><span class="ico" style="background:var(--p-verde)"><svg class="ic"><use href="#i-sheet"/></svg></span><b>Control de Proceso</b><small>Excel de seguimiento DDH</small></button>
-          <button class="accion" data-accion="PlanPerf"><span class="ico" style="background:var(--p-lila)"><svg class="ic"><use href="#i-trend"/></svg></span><b>Plan Perforación (m)</b><small>Excel del plan (Curva S)</small></button>
-          <button class="accion" data-accion="FileAlmacen"><span class="ico" style="background:var(--p-amarillo)"><svg class="ic"><use href="#i-box"/></svg></span><b>Archivo Almacén</b><small>GeoCore</small></button>
-          <button class="accion" data-accion="Topografia"><span class="ico" style="background:var(--p-gris)"><svg class="ic"><use href="#i-mountain"/></svg></span><b>Carpeta Topo</b><small>Topografía / collares</small></button>
         </div>
 
         <div class="seccion-t"><span>Gráficos clásicos</span><small>Se abren en ventana · la versión moderna está en la pestaña Gráficos</small></div>
@@ -199,6 +201,15 @@
 
 <div id="barra-top"><i class="indet"></i></div>
 <div class="estado"><div class="fila"><span class="spinner" id="spinner"></span><span id="prog-texto"></span><b id="prog-pct"></b><span id="mensajes"></span></div><div class="prog"><i class="indet"></i></div></div>
+<div id="tour" aria-hidden="true">
+  <div class="tour-foco" id="tour-foco"></div>
+  <div class="tour-pop" id="tour-pop" role="dialog" aria-label="Recorrido guiado">
+    <div class="tour-paso" id="tour-paso"></div>
+    <h4 id="tour-tit"></h4>
+    <p id="tour-txt"></p>
+    <div class="tour-pie"><button class="btn" id="tour-saltar">Saltar recorrido</button><span class="espacio"></span><button class="btn" id="tour-ant">Anterior</button><button class="btn negro" id="tour-sig">Siguiente</button></div>
+  </div>
+</div>
 <div id="capa-guia" aria-hidden="true"><div class="guia" role="dialog" aria-label="Guía inicial">
   <div class="guia-cab"><div><h3>Guía inicial</h3><p>Archivos que necesita cargar y en qué orden. Los pasos 1 a 3 son el flujo principal; el resto es opcional.</p></div><button class="cerrar-x" id="guia-cerrar" title="Cerrar (Esc)">✕</button></div>
   <div class="guia-cuerpo" id="guia-cuerpo"></div>

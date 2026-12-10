@@ -160,6 +160,71 @@ $("#guia-cuerpo").addEventListener("click", e => { const b = e.target.closest("[
 document.addEventListener("keydown", e => { if (e.key === "Escape" && $("#capa-guia").classList.contains("visible")) cerrarGuia(); });
 try { if (!localStorage.getItem("dt-guia-vista")) $("#btn-guia").classList.add("nueva"); } catch(e){ $("#btn-guia").classList.add("nueva"); }
 
+/* ===== recorrido guiado ===== */
+const TOUR = [
+  {sel: '.accion[data-accion="Reportes"]', titulo: "Importa la carpeta de reportes",
+   txt: "Todo empieza aquí. Elige la carpeta con los Excel «Reporte de perforación» (uno por máquina).\n\nCon ellos se calculan los metros por día, el panel, el calendario y las observaciones."},
+  {sel: '.accion[data-accion="CtrlProceso"]', titulo: "Carga el Control de Proceso",
+   txt: "Es el Excel «DDH Avance Plan». Permite contar los taladros (perforados de planeados) y cruzar los metros con los reportes.\n\nSe habilita al terminar el paso 1."},
+  {sel: '.accion[data-accion="PlanPerf"]', titulo: "Carga el Plan de Perforación",
+   txt: "Excel con las columnas «Fecha» y «Plan_Acumulado». Habilita la Curva S, la Vista en Planta, Avance metros x Día, Paradas y el Reporte Semanal."},
+  {sel: '.accion[data-accion="FileAlmacen"]', titulo: "Archivos opcionales",
+   txt: "El archivo de Almacén (GeoCore) y la carpeta Topo no son obligatorios: suman la validación Reportes vs Almacén y la topografía de fondo en planta. Puedes cargarlos antes o después."},
+  {sel: ".dash1", titulo: "Resultados al instante",
+   txt: "Al cargar, aquí verás los metros perforados, el avance contra la meta, los taladros y las observaciones vigentes. Cada tarjeta lleva a su detalle."},
+  {sel: "#nav", titulo: "Navega entre vistas",
+   txt: "Panel visual, Gráficos modernos, Calendario máquina × día y Revisión de reportes (con las observaciones a corregir). Todo dentro de la aplicación, sin ventanas externas."},
+  {sel: ".word-card", titulo: "Genera el Reporte Semanal",
+   txt: "Cuando los pasos 1 a 3 estén cargados, elige el estilo de los gráficos (Clásico o Moderno) y genera el Word.\n\nPuedes repetir este recorrido con «Recorrido» o consultar la «Guía inicial»."},
+];
+let tourI = -1;
+function tourDestino(){ const sel = TOUR[tourI].sel; let el = $(sel); return el && el.offsetParent !== null ? el : null; }
+function tourPosicionar(){
+  if (tourI < 0) return;
+  const el = tourDestino(), foco = $("#tour-foco"), pop = $("#tour-pop"), vw = innerWidth, vh = innerHeight, m = 10;
+  if (!el){ foco.style.cssText = `left:${vw/2}px;top:${vh/2}px;width:0;height:0`; pop.style.left = Math.max(12, vw/2 - pop.offsetWidth/2) + "px"; pop.style.top = Math.max(12, vh/2 - pop.offsetHeight/2) + "px"; return; }
+  const r = el.getBoundingClientRect(), pad = 6;
+  foco.style.left = (r.left - pad) + "px"; foco.style.top = (r.top - pad) + "px";
+  foco.style.width = (r.width + pad*2) + "px"; foco.style.height = (r.height + pad*2) + "px";
+  foco.style.borderRadius = (parseFloat(getComputedStyle(el).borderRadius) || 12) + pad + "px";
+  const pw = pop.offsetWidth, ph = pop.offsetHeight;
+  let x, y;
+  if (r.bottom + pad + m + ph <= vh) { y = r.bottom + pad + m; x = r.left; }          // debajo
+  else if (r.top - pad - m - ph >= 0) { y = r.top - pad - m - ph; x = r.left; }       // encima
+  else if (r.right + pad + m + pw <= vw) { x = r.right + pad + m; y = Math.max(12, Math.min(r.top, vh - ph - 12)); }  // a la derecha
+  else { x = Math.max(12, r.left - pad - m - pw); y = Math.max(12, Math.min(r.top, vh - ph - 12)); }                    // a la izquierda
+  pop.style.left = Math.max(12, Math.min(x, vw - pw - 12)) + "px"; pop.style.top = Math.max(12, Math.min(y, vh - ph - 12)) + "px";
+}
+function tourMostrar(i){
+  if (i < 0 || i >= TOUR.length) return tourCerrar(true);
+  tourI = i; const p = TOUR[i];
+  if (vistaActual !== "operacion") irA("operacion");
+  $("#tour-paso").textContent = `Paso ${i + 1} de ${TOUR.length}`;
+  $("#tour-tit").textContent = p.titulo; $("#tour-txt").textContent = p.txt;
+  $("#tour-ant").hidden = i === 0; $("#tour-sig").textContent = i === TOUR.length - 1 ? "Finalizar" : "Siguiente";
+  const el = $(p.sel); if (el) el.scrollIntoView({block: "center", behavior: "auto"});
+  setTimeout(tourPosicionar, 30); setTimeout(tourPosicionar, 260);
+}
+function tourIniciar(){
+  if ($("#capa-guia").classList.contains("visible")) cerrarGuia();
+  $("#tour").classList.add("visible"); $("#tour").setAttribute("aria-hidden", "false");
+  try { localStorage.setItem("dt-tour-visto", "1"); } catch(e){}
+  tourMostrar(0);
+}
+function tourCerrar(){ tourI = -1; $("#tour").classList.remove("visible"); $("#tour").setAttribute("aria-hidden", "true"); }
+$("#btn-recorrido").onclick = tourIniciar;
+$("#tour-saltar").onclick = tourCerrar;
+$("#tour-sig").onclick = () => tourMostrar(tourI + 1);
+$("#tour-ant").onclick = () => tourMostrar(tourI - 1);
+addEventListener("resize", tourPosicionar);
+document.addEventListener("keydown", e => {
+  if (tourI < 0) return;
+  if (e.key === "Escape") tourCerrar();
+  else if (e.key === "ArrowRight" || e.key === "Enter") { e.preventDefault(); tourMostrar(tourI + 1); }
+  else if (e.key === "ArrowLeft") tourMostrar(Math.max(0, tourI - 1));
+});
+function tourAutomatico(){ try { if (localStorage.getItem("dt-tour-visto")) return; } catch(e){ return; } setTimeout(tourIniciar, 700); }
+
 /* ===== barra superior ===== */
 $("#busca-global").addEventListener("keydown", e => { if (e.key !== "Enter") return; filtro.txt = e.target.value; $("#f-txt").value = filtro.txt; irA("obs"); if (datosObs) pintarObs(); else cargarObs(); });
 $("#btn-campana").onclick = () => { irA("obs"); filtro.prio = new Set(["Alta"]); $$(".chip[data-prio]").forEach(c => c.classList.toggle("on", c.dataset.prio === "Alta")); (datosObs ? Promise.resolve() : cargarObs()).then(pintarObs); };
@@ -616,7 +681,7 @@ function escalonar(){
 escalonar();
 async function iniciar(){
   if (!api()) return;
-  aplicarEstado(await api().estado()); cargarObs(); cargarPanel();
+  aplicarEstado(await api().estado()); cargarObs(); cargarPanel(); tourAutomatico();
 }
 window.addEventListener("pywebviewready", iniciar);
 if (window.pywebview && window.pywebview.api) iniciar();
