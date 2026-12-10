@@ -46,6 +46,7 @@ try:
 except ImportError:  # sin pywebview la app solo puede usarse "sin ventana" (pruebas / scripts)
     webview = None
 import threading
+import time
 import json
 import uuid
 
@@ -106,6 +107,19 @@ class _Puente:
         if cls.ventana is None:
             return None
         return cls.js(f"DT.{funcion}({', '.join(_json_js(a) for a in args)})")
+
+    _t_progreso = 0.0
+
+    @classmethod
+    def progreso(cls, fraccion=None, texto=None):
+        """Barra de progreso de la página: fraccion 0..1 (None = indeterminada) y texto. Limitada a ~12 envíos/s."""
+        if cls.ventana is None:
+            return
+        ahora = time.monotonic()
+        if fraccion is not None and fraccion < 1.0 and ahora - cls._t_progreso < 0.08:
+            return
+        cls._t_progreso = ahora
+        cls.llamar("progreso", fraccion, texto)
 
     @classmethod
     def responder(cls, id_mensaje, valor):
@@ -371,6 +385,7 @@ def _mostrar_figuras_web(*args, **kwargs):
             ev.set()
         ventana.events.closed += al_cerrar
         esperas.append(ev)
+    _Puente.llamar("progresoFin")
     liberado = False
     try:
         _Puente.bloqueo.release()
@@ -733,6 +748,10 @@ class MyApp:
         self.errores_carga = []  # Errores detectados al leer los Excel de reportes (LoadReport)
         self.diferencias_brocas = pd.DataFrame()  # Turnos con avance distinto del total de su tabla de brocas
         self.categorias_paradas_no_reconocidas = []  # Etiquetas de paradas sin categoría conocida
+
+    def _progreso(self, fraccion=None, texto=None):
+        """Avance de la operación en curso (0 a 1) para la barra de progreso de la interfaz."""
+        _Puente.progreso(fraccion, texto)
 
     def verificar_licencia(self):
         """False (y avisa) si la licencia / versión instalada ya venció."""
@@ -1146,6 +1165,8 @@ class MyApp:
                 QMessageBox.information(self, "Aviso", "No se encontraron archivos .xlsx en la carpeta.")
                 return
 
+            avance_archivos = {'i': 0, 'n': max(1, len(archivos))}
+
             def leer_reporte(ruta_archivo):
                 datos = []
                 try:
@@ -1154,7 +1175,10 @@ class MyApp:
                     self._registrar_error_carga(ruta_archivo.name, "-", "No se pudo abrir el archivo", e)
                     return datos
 
-                for hoja in xls.sheet_names:
+                n_hojas = max(1, len(xls.sheet_names))
+                for k_hoja, hoja in enumerate(xls.sheet_names):
+                    self._progreso(0.85 * (avance_archivos['i'] + k_hoja / n_hojas) / avance_archivos['n'],
+                                   f"Leyendo {ruta_archivo.name} ({avance_archivos['i'] + 1} de {avance_archivos['n']})")
                     try:
                         # Usamos el objeto xls para mayor velocidad
                         df_temp = pd.read_excel(xls, sheet_name=hoja, header=None)
@@ -1225,8 +1249,11 @@ class MyApp:
 
             # 2. Procesar archivos
             data_total = []
-            for archivo in archivos:
+            self._progreso(0.0, f"Leyendo {len(archivos)} archivo(s) de reportes…")
+            for i_archivo, archivo in enumerate(archivos):
+                avance_archivos['i'] = i_archivo
                 data_total.extend(leer_reporte(archivo))
+            self._progreso(0.86, "Ordenando y validando los datos…")
 
             if not data_total:
                 mensaje = "No se pudo extraer información válida de los reportes, compruebe que la carpeta contenga los reportes correctos."
@@ -1330,6 +1357,7 @@ class MyApp:
                     QMessageBox.critical(self, "Error", mensaje)
                     return
 
+                self._progreso(0.90, "Normalizando horas de los turnos…")
                 self.df = self._normalizar_horas_turno(self.df)
                 excluidos_ed = self.df[self.df['Sondaje'].astype(str).str.startswith('ED')]
                 self.excluidos_ed = {'hojas': len(excluidos_ed),
@@ -1353,8 +1381,11 @@ class MyApp:
                 self.df_final = self.df_final.fillna(0)
 
                 self.df["Fecha"] = pd.to_datetime(self.df["Fecha"])
+                self._progreso(0.93, "Detectando el ciclo de vida de las máquinas…")
                 self.machine_lifecycle = self._compute_machine_lifecycle()
+                self._progreso(0.96, "Generando revision_*.xlsx y las observaciones…")
                 self._actualizar_revision_con_validacion_almacen()  # después del ciclo de vida: las observaciones lo usan
+                self._progreso(1.0, "Reportes cargados")
 
                 print("Datos cargados exitosamente:")
                 print(self.df.head())
@@ -4318,6 +4349,7 @@ class MyApp:
             try:
                 df_clean, machine_cols = self._build_df_clean()
                 resumen_semanal_1, resumen_semanal_2 = self._build_resumen_semanal(df_clean, machine_cols)
+                self._progreso(0.05, 'Preparando gráficos del reporte…')
                 img_curva, ultima_fecha, plan_val, real_val, cumplimiento, avance_total_pct = self._render_curva_s_png()
                 img_curva_pct = self._render_curva_s_pct_png()
                 img_semanal = self._render_semanal_meta_png(resumen_semanal_1)
@@ -4331,6 +4363,7 @@ class MyApp:
                 sub = doc.add_paragraph(f"MREDP 2026 — Generado el {datetime.now().strftime('%d/%m/%Y %H:%M')}")
                 sub.alignment = WD_ALIGN_PARAGRAPH.CENTER
 
+                self._progreso(0.3, 'Reporte Word: resumen general')
                 doc.add_heading('Resumen General', level=1)
                 maquinas_activas = ', '.join(m for m, cfg in self.machine_lifecycle.items() if cfg['end'] is None)
                 tabla = doc.add_table(rows=1, cols=2)
@@ -4370,6 +4403,7 @@ class MyApp:
                                "avance." if abortados is not None and not abortados.empty else ""))
                     doc.add_paragraph(nota)
 
+                self._progreso(0.38, 'Reporte Word: Curva S')
                 doc.add_heading('Curva S — Plan vs Real', level=1)
                 doc.add_picture(img_curva, width=Inches(6.3))
                 doc.add_paragraph(
@@ -4380,6 +4414,7 @@ class MyApp:
                 )
                 doc.add_picture(img_curva_pct, width=Inches(6.3))
 
+                self._progreso(0.45, 'Reporte Word: avance semanal')
                 doc.add_heading('Avance Semanal vs Meta Contractual', level=1)
                 doc.add_picture(img_semanal, width=Inches(6.3))
                 ultima_semana = resumen_semanal_1.iloc[-1]
@@ -4409,6 +4444,7 @@ class MyApp:
                     f"{OBJETIVO_DIARIO_M} m/día."
                 )
 
+                self._progreso(0.55, 'Reporte Word: avance diario por máquina')
                 doc.add_heading('Avance Diario por Máquina (Último Mes)', level=1)
                 doc.add_paragraph(
                     "Metros perforados por día y por sondaje en cada máquina durante los últimos "
@@ -4420,6 +4456,7 @@ class MyApp:
                     doc.add_heading(maquina, level=2)
                     doc.add_picture(img_maquina, width=Inches(6.3))
 
+                self._progreso(0.68, 'Reporte Word: eficiencia operativa')
                 doc.add_heading('Eficiencia Operativa Diaria por Máquina', level=1)
                 if img_eficiencia_detallada is not None:
                     doc.add_picture(img_eficiencia_detallada, width=Inches(6.3))
@@ -4438,6 +4475,7 @@ class MyApp:
                 else:
                     doc.add_paragraph("No se encontraron datos suficientes para este gráfico.")
 
+                self._progreso(0.76, 'Reporte Word: horas de perforación normal')
                 doc.add_heading('Horas de Perforación Normal vs Metros Perforados', level=1)
                 doc.add_picture(img_scatter_perfnormal, width=Inches(6.3))
                 doc.add_paragraph(
@@ -4447,6 +4485,7 @@ class MyApp:
                 )
 
                 if hasattr(self, 'BD_Union_total'):
+                    self._progreso(0.82, 'Reporte Word: vista en planta')
                     doc.add_heading('Vista en Planta — Sondajes en Ejecución', level=1)
                     df_plot_plano = self._build_df_plot_plano()
                     img_plano = self._render_plano_png(df_plot_plano)
@@ -4489,6 +4528,7 @@ class MyApp:
                     else:
                         doc.add_paragraph("No hay sondajes en estado 'Perforando' actualmente.")
 
+                    self._progreso(0.88, 'Reporte Word: movimientos de máquina')
                     doc.add_heading('Movimientos de Máquina entre Sondajes', level=1)
                     movimientos = self._build_movimientos_maquina()
                     if not movimientos.empty:
@@ -4531,6 +4571,7 @@ class MyApp:
                         doc.add_paragraph("No se detectaron cambios de sondaje en el periodo cargado.")
 
                 if hasattr(self, 'almacen_data'):
+                    self._progreso(0.92, 'Reporte Word: almacén')
                     doc.add_heading('Avance de Trabajos en Almacén', level=1)
                     doc.add_paragraph(
                         "Metros (o número de muestras, en el caso de Muestreo) procesados por "
