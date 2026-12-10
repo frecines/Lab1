@@ -47,6 +47,7 @@ except ImportError:  # sin pywebview la app solo puede usarse "sin ventana" (pru
     webview = None
 import threading
 import time
+from cycler import cycler
 import json
 import uuid
 
@@ -4335,7 +4336,7 @@ class MyApp:
                   [(r.Fecha.strftime('%d/%m/%Y'), r.Maquina, r.Hoja, f"{r.Avance_Turno:,.2f}", f"{r.Metros_Brocas:,.2f}",
                     f"{r.Diferencia:+,.2f}", r.Causa) for r in detalle.itertuples()])
 
-    def GenerateWordReport(self):
+    def _generar_word_report(self):
             self.Mensajes.clear()
             if not DOCX_AVAILABLE:
                 QMessageBox.critical(self, "Falta dependencia",
@@ -5801,6 +5802,302 @@ class MyApp:
         return bloques
 
     # ---- panel visual / revisión de reportes -------------------------------------------------------------------------------
+    # ------------------------------------------------------------------------------------------------------------------
+    # Interfaz web: datos de los gráficos modernos (vista "Gráficos") y estilo de los gráficos del Word
+    # ------------------------------------------------------------------------------------------------------------------
+    def grafico_datos(self, nombre):
+        """Series listas para dibujar en la página. Si falta algún archivo devuelve {'faltante': 'mensaje'}."""
+        constructores = {'curva_s': self._graf_curva_s, 'avance': self._graf_avance, 'eficiencia': self._graf_eficiencia,
+                         'planta': self._graf_planta, 'almacen': self._graf_almacen}
+        if nombre not in constructores:
+            return {'error': f"Gráfico desconocido: {nombre}"}
+        if not hasattr(self, 'df') or self.df is None or self.df.empty:
+            return {'faltante': "Cargue la carpeta de reportes para ver este gráfico."}
+        return constructores[nombre]()
+
+    def _graf_curva_s(self):
+        c = getattr(self, 'curva_s', None)
+        if c is None or len(c) == 0:
+            return {'faltante': "Cargue el Plan de Perforación (m) para ver la Curva S."}
+        c = c.sort_values('Fecha').reset_index(drop=True)
+        con_real = c.dropna(subset=['Real_Acumulado']) if 'Real_Acumulado' in c.columns else c.iloc[0:0]
+        res = {'fechas': [self._f(x) for x in c['Fecha']], 'plan': [self._n(x, 1) for x in c['Plan_Acumulado']],
+               'real': [self._n(x, 1) for x in c['Real_Acumulado']] if 'Real_Acumulado' in c.columns else [],
+               'diario': [self._n(x, 1) for x in c['Avance_Real_Diario']] if 'Avance_Real_Diario' in c.columns else [],
+               'meta_total': META_TOTAL_PROYECTO}
+        if len(con_real):
+            f = con_real.iloc[-1]
+            real, plan = float(f['Real_Acumulado']), float(f['Plan_Acumulado']) if pd.notna(f['Plan_Acumulado']) else None
+            res.update({'corte': self._f(f['Fecha']), 'real_corte': round(real, 1), 'plan_corte': None if plan is None else round(plan, 1),
+                        'cumplimiento': None if not plan else round(real / plan * 100, 1),
+                        'avance_pct': round(real / META_TOTAL_PROYECTO * 100, 1)})
+        return res
+
+    def _graf_avance(self):
+        d = self.df.copy()
+        d['Fecha'] = pd.to_datetime(d['Fecha']).dt.normalize()
+        g = d.groupby(['Fecha', 'Maquina'])['Avance Turno'].sum().unstack(fill_value=0.0)
+        g = g.reindex(pd.date_range(g.index.min(), g.index.max()), fill_value=0.0)
+        meta = None
+        try:
+            df_clean, _ = self._build_df_clean()
+            meta = df_clean.set_index(pd.to_datetime(df_clean['Fecha']).dt.normalize())['Meta_Diaria_Contrato'].reindex(g.index)
+        except Exception:
+            meta = None
+        nombres_mes = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
+        meses = []
+        for f in g.index:
+            p = self._mes_personalizado(f)
+            meses.append(f"{nombres_mes[p.month - 1]} {str(p.year)[2:]}")
+        return {'fechas': [self._f(x) for x in g.index], 'maquinas': [str(m) for m in g.columns],
+                'valores': {str(m): [round(float(v), 1) for v in g[m].values] for m in g.columns},
+                'meta': None if meta is None else [self._n(v, 1) for v in meta.values],
+                'meses': meses, 'lista_meses': list(dict.fromkeys(meses))}
+
+    def _graf_eficiencia(self):
+        res = {}
+        rp = self._build_resumen_paradas()
+        semanas = rp.drop_duplicates('Semana_Label').sort_values('Fecha_Inicio')
+        etq = list(semanas['Eje_X'])
+        maquinas = sorted(rp['Maquina'].dropna().astype(str).unique())
+
+        def pivot(tabla, col):
+            salida = {}
+            for m in maquinas:
+                t = tabla[tabla['Maquina'] == m].set_index('Eje_X')[col]
+                salida[m] = [self._n(t.get(e), 1) for e in etq]
+            return salida
+        res['semanas'] = etq
+        res['maquinas'] = maquinas
+        res['eficiencia'] = pivot(rp, 'Pct_Eficiencia')
+        try:
+            rd = self._build_resumen_disponibilidad()
+            res['disponibilidad'] = pivot(rd, 'Pct_Disponibilidad')
+        except Exception:
+            res['disponibilidad'] = None
+        d = self.df.copy()
+        d['Fecha'] = pd.to_datetime(d['Fecha']).dt.normalize()
+
+        def distribucion(sub):
+            salida = []
+            for m, g in sub.groupby('Maquina'):
+                perf = float(g['Horas Perforacion Normal'].fillna(0).sum())
+                cargables = float(g['Horas Paradas'].fillna(0).sum())
+                muertas = max(0.0, float(g['Horas Operativas'].fillna(0).sum()) - perf)
+                salida.append({'maquina': str(m), 'perforacion': round(perf, 1), 'cargables': round(cargables, 1), 'muertas': round(muertas, 1)})
+            return salida
+        fin = d['Fecha'].max()
+        res['dist_30'] = distribucion(d[d['Fecha'] > fin - pd.Timedelta(days=30)])
+        res['dist_total'] = distribucion(d)
+        return res
+
+    def _topografia_simplificada(self, max_puntos=45000):
+        """Curvas de nivel de la carpeta Topo (DXF) simplificadas para la página: lista de polilíneas [[x, y], ...]."""
+        ruta = getattr(self, 'ruta_topo', None)
+        if not ruta or not os.path.isdir(ruta):
+            return []
+        cache = getattr(self, '_topo_cache', None)
+        if cache and cache[0] == ruta:
+            return cache[1]
+        lineas = []
+        for archivo in sorted(os.listdir(ruta)):
+            if not archivo.lower().endswith('.dxf'):
+                continue
+            try:
+                for g in _leer_geometrias_dxf(os.path.join(ruta, archivo)):
+                    lineas.append(g['pts'])
+            except Exception:
+                traceback.print_exc()
+        total = sum(len(p) for p in lineas)
+        paso = max(1, int(np.ceil(total / max_puntos)))
+        salida = []
+        for p in lineas:
+            q = p[::paso]
+            if len(q) < 2 or (q[-1] != p[-1]).any():
+                q = np.vstack([q, p[-1]])
+            salida.append(np.round(q, 1).tolist())
+        self._topo_cache = (ruta, salida)
+        return salida
+
+    def _graf_planta(self):
+        if not hasattr(self, 'BD_Union_total'):
+            return {'faltante': "Cargue el Control de Proceso para ver la Vista en Planta."}
+        dfp = self._build_df_plot_plano()
+        puntos = []
+        for r in dfp.itertuples():
+            largo = r.LENGTH if pd.notna(r.LENGTH) else None
+            av = float(r.Avance_Actual) if pd.notna(r.Avance_Actual) else 0.0
+            puntos.append({'plataforma': str(r.Plataforma), 'sondaje': "" if pd.isna(r.Sondaje) else str(r.Sondaje),
+                           'maquina': "" if pd.isna(r.Maquina) else str(r.Maquina), 'estado': str(r.Estado),
+                           'x': float(r.ESTE_PLOT), 'y': float(r.NORTE_PLOT), 'largo': self._n(largo, 1), 'avance': round(av, 1),
+                           'faltante': self._n(r.Metro_Faltante, 1), 'pct': None if not largo else round(min(av / largo * 100, 100), 1),
+                           'dias': self._n(r.Proyeccion_Dias, 1)})
+        return {'puntos': puntos, 'topografia': self._topografia_simplificada(), 'tiene_topo': bool(getattr(self, 'ruta_topo', None))}
+
+    def _graf_almacen(self):
+        if not hasattr(self, 'almacen_data') or not self.almacen_data:
+            return {'faltante': "Cargue el Archivo de Almacén (GeoCore) para ver el avance."}
+        res = {'total': [{'etapa': r.Etapa, 'total': round(float(r.Total), 1), 'unidad': r.Unidad} for r in self._build_almacen_resumen_total().itertuples()]}
+        for clave, freq in (('semanal', 'W-TUE'), ('mensual', 'M')):
+            tabla = self._build_resumen_almacen(freq=freq)
+            if tabla is None or tabla.empty:
+                res[clave] = {'etiquetas': [], 'etapas': []}
+                continue
+            periodos = tabla.drop_duplicates('Periodo').sort_values('Periodo')
+            etq = list(periodos['Eje_X'])
+            etapas = []
+            for nombre_etapa, _, _, unidad in ETAPAS_ALMACEN:
+                t = tabla[tabla['Etapa'] == nombre_etapa].set_index('Eje_X')['Valor']
+                if t.empty:
+                    continue
+                etapas.append({'nombre': nombre_etapa, 'unidad': unidad, 'valores': [round(float(t.get(e, 0.0)), 1) for e in etq]})
+            res[clave] = {'etiquetas': etq[-26:] if clave == 'semanal' else etq, 'etapas': [{**e_, 'valores': e_['valores'][-26:] if clave == 'semanal' else e_['valores']} for e_ in etapas]}
+        return res
+
+    # ---- estilo de los gráficos del Word ------------------------------------------------------------------------------
+    @staticmethod
+    def _rc_moderno():
+        return {
+            'font.family': 'sans-serif', 'font.sans-serif': ['Segoe UI', 'Poppins', 'Inter', 'Helvetica Neue', 'DejaVu Sans'],
+            'axes.spines.top': False, 'axes.spines.right': False, 'axes.edgecolor': '#c9ced6', 'axes.linewidth': 0.8,
+            'axes.grid': True, 'axes.axisbelow': True, 'grid.color': '#e8ebf0', 'grid.linewidth': 0.8, 'grid.linestyle': '-',
+            'axes.labelcolor': '#2b3445', 'axes.titleweight': 'bold', 'axes.titlecolor': '#0f1328', 'axes.titlepad': 12,
+            'xtick.color': '#5d6b7e', 'ytick.color': '#5d6b7e', 'xtick.major.size': 0, 'ytick.major.size': 0,
+            'figure.facecolor': 'white', 'axes.facecolor': '#fcfcfd', 'savefig.facecolor': 'white',
+            'legend.frameon': False, 'lines.linewidth': 2.4, 'lines.solid_capstyle': 'round', 'patch.edgecolor': 'none',
+            'patch.force_edgecolor': False,
+            'axes.prop_cycle': cycler(color=['#0f1328', '#ee6f57', '#e8478e', '#f4c24a', '#7a8cff', '#3dbba6', '#8a94a6']),
+        }
+
+    @staticmethod
+    def _modernizar_figura(fig):
+        """Post-proceso del estilo 'moderno' (se aplica justo antes de guardar cada gráfico del Word): paleta navy/coral
+        (cada color original se reemplaza siempre por el mismo de la paleta), sin bordes superior/derecho, rejilla
+        suave, leyenda sin marco, títulos a la izquierda y un área sutil bajo la curva principal. No toca mapas ni
+        dispersiones (solo barras y líneas)."""
+        if getattr(fig, '_dt_moderno', False):
+            return
+        fig._dt_moderno = True
+        import matplotlib.colors as mcolors
+        from matplotlib.patches import Rectangle
+        paleta = ['#0f1328', '#ee6f57', '#e8478e', '#f4c24a', '#7a8cff', '#3dbba6', '#8a94a6']
+        mapa = {}
+
+        def clave_color(color):
+            try:
+                r, g, b, a = mcolors.to_rgba(color)
+            except Exception:
+                return None
+            return mcolors.to_hex((r, g, b)) if a > 0 and not (abs(r - g) < 0.06 and abs(g - b) < 0.06) else None
+
+        def nuevo(color):
+            try:
+                r, g, b, a = mcolors.to_rgba(color)
+            except Exception:
+                return None
+            if a == 0 or (abs(r - g) < 0.06 and abs(g - b) < 0.06):  # transparente, gris, negro o blanco: no se toca
+                return None
+            clave = mcolors.to_hex((r, g, b))
+            if clave not in mapa:
+                mapa[clave] = paleta[len(mapa) % len(paleta)]
+            return mapa[clave]
+        for ax in fig.axes:
+            lineas = [l for l in ax.get_lines() if len(l.get_xdata()) > 1]
+            barras = [pt for pt in ax.patches if isinstance(pt, Rectangle) and pt.get_width() > 0 and pt.get_height() != 0]
+            for pt in barras:
+                c = nuevo(pt.get_facecolor())
+                if c:
+                    pt.set_facecolor(c)
+                pt.set_edgecolor('none')
+            # puntos (scatter) que acompañan a una curva: mismo reemplazo de color que la línea
+            if lineas:
+                for col in ax.collections:
+                    try:
+                        caras = np.asarray(col.get_facecolor())
+                        if len(caras) == 0 or not hasattr(col, 'get_sizes'):
+                            continue
+                        nuevas = np.array([mcolors.to_rgba(nuevo(tuple(f)) or tuple(f)) for f in caras])
+                        nuevas[:, 3] = caras[:, 3]
+                        col.set_facecolor(nuevas)
+                    except Exception:
+                        pass
+            for l in lineas:
+                c = nuevo(l.get_color())
+                if c:
+                    l.set_color(c)
+                    l.set_markerfacecolor(c)
+                l.set_markeredgecolor('white')
+                l.set_markeredgewidth(0.8)
+                if len(l.get_xdata()) > 40 and l.get_marker() not in (None, 'None', ''):
+                    l.set_markersize(3)
+                l.set_linewidth(max(l.get_linewidth(), 2.2))
+            for nombre in ('top', 'right'):
+                ax.spines[nombre].set_visible(False)
+            for nombre in ('left', 'bottom'):
+                ax.spines[nombre].set_color('#c9ced6')
+            ax.tick_params(colors='#5d6b7e', length=0)
+            ax.set_facecolor('#fcfcfd')
+            if barras:
+                ax.grid(True, axis='y', color='#e8ebf0', linewidth=0.8)
+                ax.grid(False, axis='x')
+            else:
+                ax.grid(True, color='#e8ebf0', linewidth=0.8)
+            ax.set_axisbelow(True)
+            leyenda = ax.get_legend()
+            if leyenda is not None:
+                leyenda.get_frame().set_visible(False)
+                for h in getattr(leyenda, 'legend_handles', []) or []:
+                    try:
+                        k = clave_color(h.get_color())
+                        if k in mapa:
+                            h.set_color(mapa[k])
+                            if hasattr(h, 'set_markerfacecolor'):
+                                h.set_markerfacecolor(mapa[k])
+                    except Exception:
+                        pass
+            for t in ax.texts:  # etiquetas con el color de una serie
+                try:
+                    k = clave_color(t.get_color())
+                    if k in mapa:
+                        t.set_color(mapa[k])
+                except Exception:
+                    pass
+            titulo = ax.get_title()
+            if titulo:
+                ax.set_title('', loc='center')
+                ax.set_title(titulo, loc='left', fontsize=12.5, fontweight='bold', color='#0f1328', pad=12)
+            # área sutil bajo la línea "Real"
+            candidatas = [l for l in lineas if 'real' in str(l.get_label()).lower()]
+            for l in candidatas[:1]:
+                x, y = np.asarray(l.get_xdata()), np.asarray(l.get_ydata(), dtype=float)
+                if len(x) >= 10 and np.isfinite(y).any():
+                    ax.fill_between(x, y, ax.get_ylim()[0], color=l.get_color(), alpha=0.10, linewidth=0)
+        fig.set_facecolor('white')
+
+    def GenerateWordReport(self):
+        """Genera el Reporte Semanal (Word). self.estilo_word = 'clasico' (por defecto) o 'moderno': el estilo moderno
+        aplica una paleta y un diseño más limpio a los gráficos que se insertan en el documento."""
+        estilo = getattr(self, 'estilo_word', 'clasico')
+        if estilo != 'moderno':
+            return self._generar_word_report()
+        from matplotlib.figure import Figure
+        previo = plt.rcParams.copy()
+        guardar_original = Figure.savefig
+
+        def guardar_moderno(fig, *args, **kwargs):
+            try:
+                MyApp._modernizar_figura(fig)
+            except Exception:
+                traceback.print_exc()
+            return guardar_original(fig, *args, **kwargs)
+        try:
+            plt.rcParams.update(self._rc_moderno())
+            Figure.savefig = guardar_moderno
+            return self._generar_word_report()
+        finally:
+            Figure.savefig = guardar_original
+            plt.rcParams.update(previo)
+
     def panel_datos(self, dias=75):
         """Datos del panel: KPIs, metros por día por máquina y mapa Máquina x Día (hojas, metros y observaciones)."""
         if not hasattr(self, 'df') or self.df is None or self.df.empty:
@@ -5869,11 +6166,19 @@ class MyApp:
             'kpis': {'metros': round(total, 1), 'meta': meta, 'pct_meta': None if not meta else round(total / meta * 100, 1),
                      'hojas': int(len(df)), 'maquinas': len(maquinas),
                      'taladros_perforados': None if tal is None else tal[0], 'taladros_planeados': None if tal is None else tal[1],
+                     'taladros_estados': self._taladros_por_estado(),
                      'obs': self.obs_conteo()},
             'dias': [self._f(x) for x in dias_idx], 'maquinas': maquinas, 'metros': valores, 'hojas': nhojas, 'obs': nobs, 'prio': prio,
             'diario': {'etiquetas': [self._f(x)[:5] for x in dias_idx],
                        'series': [{'nombre': m, 'valores': [round(float(v), 1) for v in diario[m].values]} for m in diario.columns]},
             'tipos_obs': self._conteo_por_tipo()}
+
+    def _taladros_por_estado(self):
+        """Cantidad de sondajes por estado en el Control de Proceso (para el donut del inicio)."""
+        if not hasattr(self, 'BD_Union_total'):
+            return {}
+        bd = self.BD_Union_total.dropna(subset=['Plataforma'])
+        return {str(k): int(v) for k, v in bd['Estado'].astype(str).str.strip().value_counts().items()}
 
     def _conteo_por_tipo(self):
         c = getattr(self, '_obs_cache', None)
@@ -8025,8 +8330,10 @@ class Api:
                 "mensaje": self._app.Mensajes.text(), "about": not self._app.aboutlabel.isHidden(),
                 "version": VERSION_APP, "licencia": FECHA_LICENCIA.strftime("%d/%m/%Y")}
 
-    def ejecutar(self, nombre):
+    def ejecutar(self, nombre, opciones=None):
         metodo = ACCIONES_BOTONES.get(nombre)
+        if isinstance(opciones, dict) and nombre == "WordReport":
+            self._app.estilo_word = "moderno" if opciones.get("estilo") == "moderno" else "clasico"
         if metodo is None:
             return {"ok": False, "error": f"Acción desconocida: {nombre}"}
         if not _Puente.bloqueo.acquire(blocking=False):
@@ -8068,6 +8375,13 @@ class Api:
     def obs_comparacion(self, id_obs):
         try:
             return self._app.obs_comparacion(int(id_obs))
+        except Exception as e:
+            traceback.print_exc()
+            return {"error": f"{type(e).__name__}: {e}"}
+
+    def grafico(self, nombre):
+        try:
+            return self._app.grafico_datos(nombre)
         except Exception as e:
             traceback.print_exc()
             return {"error": f"{type(e).__name__}: {e}"}
@@ -8175,7 +8489,7 @@ def _diagnostico():
         ok_total &= bool(bien)
         lineas.append(f"[{'OK' if bien else 'FALLA'}] {nombre} {detalle}")
     ruta = _ruta_interfaz()
-    for archivo in ("index.html", "logo.png", "ico.ico"):
+    for archivo in ("index.html", "estilo.css", "app.js", "charts.js", "logo.png", "ico.ico"):
         anotar(f"interfaz_web/{archivo}", (ruta.parent / archivo).exists(), str(ruta.parent / archivo))
     try:
         import matplotlib.backends.backend_webagg_core as core
