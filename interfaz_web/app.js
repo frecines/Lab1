@@ -334,7 +334,7 @@ document.addEventListener("keydown", e => {
 /* ===== inicio, panel y calendario ===== */
 let celdaSel = null, actTab = "obs";
 const PALETA = Charts.PAL;
-const COLOR_ESTADO = {Ejecutado: "#0f1328", Perforando: "#ee6f57", Programado: "#c3bdb2", Abortado: "#d6453d", Preinicio: "#e8478e"};
+const COLOR_ESTADO = {Ejecutado: "#14213d", Perforando: "#e09f3e", Programado: "#aab4c4", Abortado: "#b23a48", Preinicio: "#6a4c93"};
 const humano = t => String(t || "").toLowerCase().replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
 
 function pintarInicio(){
@@ -362,7 +362,7 @@ function pintarInicio(){
   $("#st-maq").textContent = `${al_dia} de ${tot}`; $("#st-maq-b").style.width = tot ? Math.round(al_dia / tot * 100) + "%" : "0%";
   // barras semanales (destacar la mayor)
   const sem = d.analitica.semanal, n = 7, et = sem.etiquetas.slice(-n), va = sem.valores.slice(-n);
-  Charts.barras($("#bar-semana"), {etiquetas: et, series: [{nombre: "Metros", valores: va, color: "#ee6f57"}], destacar: "max", alto: 230, ancho: 500, unidad: "m", leyenda: false});
+  Charts.barras($("#bar-semana"), {etiquetas: et, series: [{nombre: "Metros", valores: va, color: "#2f6690"}], destacar: "max", alto: 230, ancho: 500, unidad: "m", leyenda: false});
   $("#sem-ult").textContent = fmt(va[va.length - 1], 1) + " m";
   pintarActividad();
 }
@@ -407,7 +407,7 @@ async function cargarPanel(){
     <div class="tarjeta"><h2>Metros por día y máquina (últimos ${d.dias.length} días)</h2><div id="pn-diario"></div></div>` +
     (d.tipos_obs.length ? `<div class="tarjeta"><h2>Observaciones vigentes por tipo</h2><div id="pn-tipos"></div></div>` : "");
   Charts.barras($("#pn-diario"), {etiquetas: d.diario.etiquetas, series: d.diario.series.map((s, i) => ({...s, color: PALETA[i % PALETA.length]})), apilada: true, unidad: "m", alto: 300});
-  if (d.tipos_obs.length) Charts.hbarras($("#pn-tipos"), {etiquetas: d.tipos_obs.map(t => t.tipo), series: [{nombre: "Cantidad", valores: d.tipos_obs.map(t => t.cantidad), color: "#ee6f57"}], unidad: ""});
+  if (d.tipos_obs.length) Charts.hbarras($("#pn-tipos"), {etiquetas: d.tipos_obs.map(t => t.tipo), series: [{nombre: "Cantidad", valores: d.tipos_obs.map(t => t.cantidad), color: "#2f6690"}], unidad: ""});
   mc.innerHTML = `<div class="tarjeta"><h2>Calendario de reportes: máquina × día</h2><div class="mapa-wrap">${mapaHTML(d)}</div>
     <div class="leyenda-mapa"><span><i class="cuadro" style="background:var(--negro);opacity:.25"></i>pocos m</span><span><i class="cuadro" style="background:var(--negro)"></i>muchos m</span>
     <span><i class="cuadro celda sinhoja"></i>sin hojas</span><span><i class="cuadro" style="background:var(--alta);border-radius:50%;width:9px;height:9px"></i>obs. alta</span><span><i class="cuadro" style="background:var(--media);border-radius:50%;width:9px;height:9px"></i>media</span>
@@ -473,8 +473,8 @@ async function cargarGrafico(nombre){
   if (nombre !== grafActual) return;
   if (!d || d.error){ cont.innerHTML = `<div class="tarjeta falta"><h3>No se pudo generar el gráfico</h3><p>${esc(d && d.error || "Error desconocido")}</p></div>`; return; }
   if (d.faltante){
-    const m = {curva_s: ["PlanPerf", "Plan Perforación (m)"], planta: ["CtrlProceso", "Control de Proceso"], almacen: ["FileAlmacen", "Archivo Almacén"]}[nombre] || ["Reportes", "Carpeta Reportes"];
-    cont.innerHTML = `<div class="tarjeta falta"><h3>Falta información</h3><p>${esc(d.faltante)}</p><button class="negro" data-accion="${m[0]}">${ic("folder")} Cargar ${m[1]}</button></div>`; sincronizarAcciones(); return;
+    const m = {curva_s: ["PlanPerf", "Plan Perforación (m)"], planta: ["CtrlProceso", "Control de Proceso"], almacen: ["FileAlmacen", "Archivo Almacén"], desviacion: ["Desviacion", "Archivo de Medición"], labores: ["FileLab", "Archivo de Labores"]}[nombre] || ["Reportes", "Carpeta Reportes"];
+    cont.innerHTML = `<div class="tarjeta falta"><h3>Falta información</h3><p>${esc(d.faltante)}</p><button class="negro" data-accion="${m[0]}">${ic("folder")} Cargar ${m[1]}</button>${nombre === "labores" ? `<p style="margin:12px 0 0;font-size:12px">El Archivo de Labores se habilita después de cargar el Plan de Perforación (m); también necesita el Control de Proceso.</p>` : ""}</div>`; sincronizarAcciones(); return;
   }
   RENDER[nombre](cont, d); sincronizarAcciones();
 }
@@ -487,12 +487,12 @@ RENDER.curva_s = (cont, d) => {
     <div class="tarjeta">${cab("Avance diario real", "Últimos 60 días con reporte (neto de descuentos)")}<div id="g-diario"></div></div>`;
   const dibujar = r => {
     const a = r > 0 ? Math.max(0, iu - r) : 0, b = r > 0 ? Math.min(n, iu + 31) : n, sl = arr => arr.slice(a, b);
-    Charts.lineas($("#g-curva"), {etiquetas: sl(d.fechas).map(f => f.slice(0, 5)), series: [{nombre: "Plan", valores: sl(d.plan), color: "#0f1328", area: false, dash: true, ancho: 2.2}, {nombre: "Real", valores: sl(d.real), color: "#ee6f57"}],
+    Charts.lineas($("#g-curva"), {etiquetas: sl(d.fechas).map(f => f.slice(0, 5)), series: [{nombre: "Plan", valores: sl(d.plan), color: "#14213d", area: false, dash: true, ancho: 2.2}, {nombre: "Real", valores: sl(d.real), color: "#2f6690"}],
       refs: [{valor: d.meta_total, texto: "Meta " + fmt(d.meta_total, 0) + " m"}], unidad: "m", alto: 340});
   };
   dibujar(0); enlazarChips("rng", v => dibujar(+v));
   const a2 = Math.max(0, iu - 59);
-  Charts.barras($("#g-diario"), {etiquetas: d.fechas.slice(a2, iu + 1).map(f => f.slice(0, 5)), series: [{nombre: "Metros netos", valores: d.diario.slice(a2, iu + 1), color: "#e8478e"}], destacar: "max", unidad: "m", alto: 240, leyenda: false});
+  Charts.barras($("#g-diario"), {etiquetas: d.fechas.slice(a2, iu + 1).map(f => f.slice(0, 5)), series: [{nombre: "Metros netos", valores: d.diario.slice(a2, iu + 1), color: "#2a9d8f"}], destacar: "max", unidad: "m", alto: 240, leyenda: false});
 };
 
 /* --- Avance diario por máquina --- */
@@ -504,7 +504,7 @@ RENDER.avance = (cont, d) => {
     const tot = idx.map(i => d.maquinas.reduce((a, m) => a + (d.valores[m][i] || 0), 0)), suma = tot.reduce((a, b) => a + b, 0), conAv = tot.filter(v => v > 0).length, mejor = Math.max(0, ...tot), im = tot.indexOf(mejor);
     $("#av-k").innerHTML = kpi2("Total del período", fmt(suma, 1) + " m", mes || "Todo el proyecto", "grad") + kpi2("Promedio diario", fmt(conAv ? suma / conAv : 0, 1) + " m", `${conAv} días con avance`) + kpi2("Mejor día", fmt(mejor, 1) + " m", im >= 0 ? d.fechas[idx[im]] : "") + kpi2("Máquinas con avance", String(d.maquinas.filter(m => idx.some(i => d.valores[m][i] > 0)).length), `de ${d.maquinas.length}`, "neg");
     Charts.barras($("#g-av"), {etiquetas: idx.map(i => d.fechas[i].slice(0, 5)), series: d.maquinas.map((m, k) => ({nombre: m, valores: idx.map(i => d.valores[m][i]), color: PALETA[k % PALETA.length]})), apilada: true, unidad: "m", alto: 340,
-      linea: d.meta ? {nombre: "Meta diaria del contrato", valores: idx.map(i => d.meta[i]), color: "#d6453d"} : null});
+      linea: d.meta ? {nombre: "Meta diaria del contrato", valores: idx.map(i => d.meta[i]), color: "#b23a48"} : null});
   };
   dibujar(); enlazarChips("mes", v => { mes = v; dibujar(); });
 };
@@ -519,7 +519,7 @@ RENDER.eficiencia = (cont, d) => {
   Charts.lineas($("#g-ef"), {etiquetas: d.semanas, series: serie(d.eficiencia), unidad: "%", alto: 300, area: false, suave: false});
   if (d.disponibilidad) Charts.lineas($("#g-di"), {etiquetas: d.semanas, series: serie(d.disponibilidad), unidad: "%", alto: 300, area: false, suave: false});
   const dib = () => { const lst = ventana === "30" ? d.dist_30 : d.dist_total;
-    Charts.hbarras($("#g-ho"), {etiquetas: lst.map(x => x.maquina), unidad: "h", series: [{nombre: "Perforación normal", valores: lst.map(x => x.perforacion), color: "#0f1328"}, {nombre: "Horas cargables", valores: lst.map(x => x.cargables), color: "#f4c24a"}, {nombre: "Tiempo muerto", valores: lst.map(x => x.muertas), color: "#ee6f57"}]}); };
+    Charts.hbarras($("#g-ho"), {etiquetas: lst.map(x => x.maquina), unidad: "h", series: [{nombre: "Perforación normal", valores: lst.map(x => x.perforacion), color: "#14213d"}, {nombre: "Horas cargables", valores: lst.map(x => x.cargables), color: "#e09f3e"}, {nombre: "Tiempo muerto", valores: lst.map(x => x.muertas), color: "#2f6690"}]}); };
   dib(); enlazarChips("vent", v => { ventana = v; dib(); });
 };
 
@@ -540,7 +540,7 @@ RENDER.planta = (cont, d) => {
   $("#mp-fil").addEventListener("click", e => { const b = e.target.closest(".chipg"); if (!b) return; const s = b.dataset.e; activos.has(s) ? activos.delete(s) : activos.add(s); b.classList.toggle("on", activos.has(s)); mapaCtl.filtrar(new Set(activos)); });
   $("#mz-mas").onclick = () => mapaCtl.zoom(1.3); $("#mz-menos").onclick = () => mapaCtl.zoom(1 / 1.3); $("#mz-fit").onclick = () => mapaCtl.ajustar();
   $("#mp-bus").addEventListener("input", e => mapaCtl.buscar(e.target.value));
-  const col = pct => pct >= 85 ? "#3dbba6" : pct >= 40 ? "#f4c24a" : "#ee6f57";
+  const col = pct => pct >= 85 ? "#2a9d8f" : pct >= 40 ? "#2f6690" : "#e09f3e";
   const perf = d.puntos.filter(p => p.estado === "Perforando").sort((a, b) => (b.pct || 0) - (a.pct || 0));
   $("#mp-lista").innerHTML = (perf.length ? `<div class="gsub" style="margin:2px 4px 6px;font-weight:600">PROGRESO DE PERFORACIÓN</div>` : "") + perf.map((p, i) => `<div class="prog-item" data-i="${i}"><div class="r1"><span>${esc(p.plataforma)} / ${esc(p.sondaje)}</span><span style="color:${col(p.pct || 0)}">${fmt(p.pct, 1)}%</span></div>
     <div class="pbar"><i style="width:${p.pct || 0}%;background:${col(p.pct || 0)}"></i></div><div class="r2">${esc(p.maquina)}${p.dias != null ? " · " + fmt(p.dias, 1) + " d restantes" : ""}</div></div>`).join("");
@@ -549,7 +549,7 @@ RENDER.planta = (cont, d) => {
 
 /* --- Almacén --- */
 RENDER.almacen = (cont, d) => {
-  let modo = "semanal"; const col = ["#0f1328", "#ee6f57", "#e8478e", "#f4c24a", "#7a8cff", "#3dbba6"];
+  let modo = "semanal"; const col = ["#14213d", "#2f6690", "#2a9d8f", "#e09f3e", "#5b8bb5", "#2a9d8f"];
   cont.innerHTML = `<div class="tarjeta">${cab("Avance de trabajos en almacén", "Total acumulado a la fecha por etapa", "PlotAlmacenBtn")}<div class="flujo">${d.total.map(t => `<div class="etapa"><small>${esc(t.etapa)}</small><b>${fmt(t.total, 0)}</b><small>${esc(t.unidad)}</small></div>`).join("")}</div></div>
     <div class="tarjeta">${cab("Avance por período", "Cada etapa con su propia escala", "", chipsHTML("alm", [["semanal", "Semanal (mié a mar)"], ["mensual", "Mensual"]], "semanal"))}<div class="multiples" id="g-al"></div></div>`;
   const dib = () => { const s = d[modo]; $("#g-al").innerHTML = s.etapas.map((e, i) => `<div><div class="gsub" style="font-weight:600;color:var(--texto);margin-bottom:2px">${esc(e.nombre)} <span style="font-weight:400">(${esc(e.unidad)})</span></div><div id="al-${i}"></div></div>`).join("") || `<div class="vacio">Sin datos</div>`;
@@ -557,6 +557,56 @@ RENDER.almacen = (cont, d) => {
   dib(); enlazarChips("alm", v => { modo = v; dib(); });
 };
 
+
+/* --- Desviación (archivo de medición) --- */
+RENDER.desviacion = (cont, d) => {
+  const ok = a => a.map((v, k) => [v, k]).filter(([v]) => v !== null);
+  const pts = t => { const n = t.x.length; const r = []; for (let k = 0; k < n; k++) if (t.x[k] !== null && t.y[k] !== null && t.z[k] !== null) r.push([t.x[k], t.y[k], t.z[k]]); return r; };
+  const nAl = d.incl.a10.x.length + d.incl.a100.x.length;
+  cont.innerHTML = `<div class="kpis4">${kpi2("Pozo", esc(d.id), `${d.puntos} lecturas · prof. ${fmt(d.prof_max, 1)} m`, "grad")}${kpi2("Error de cierre", fmt(d.cierre, 3) + " m", "entrada vs salida a 0 m")}${kpi2("Desviación máxima", fmt(d.maximo, 3) + " m", "error 3D máximo")}${kpi2("Alertas de inclinación", String(nAl), `${d.incl.a10.x.length} (cada 10 m) · ${d.incl.a100.x.length} (cada 100 m)`, "neg")}</div>
+    <div class="tarjeta">${cab("Trayectoria 3D", "Arrastre para rotar · rueda para zoom · doble clic para restablecer", "GrafDesv", chipsHTML("v3b", [["iso", "ISO"], ["planta", "Planta"], ["derecha", "Derecha"], ["frente", "Frente"]], "iso"))}<div class="mapa-caja" style="height:min(62vh,540px)"><div id="v3-desv" style="position:absolute;inset:0"></div></div></div>
+    <div class="tarjeta">${cab("QA/QC de inclinación", "Línea suavizada · alertas cuando la inclinación varía más de 1°")}<div id="g-incl"></div></div>
+    <div class="dos"><div class="tarjeta">${cab("Error 3D entrada vs salida", "Distancia entre ambas trayectorias a igual profundidad")}<div id="g-dist"></div></div>
+    <div class="tarjeta">${cab("Desvío en planta", "Este vs Norte, relativos al collar")}<div id="g-plan"></div></div></div>`;
+  const ent = pts(d.tray.entrada), sal = pts(d.tray.salida), prof = ent.map(p => [0, 0, p[2]]);
+  mapaCtl = Charts.vista3d($("#v3-desv"), {lineas: [{nombre: "Planeado (−90°)", pts: prof, color: "#8d99ae", dash: true, ancho: 2}, {nombre: "Entrada (bajada)", pts: ent, color: "#2a9d8f", ancho: 2.8}, {nombre: "Salida (subida)", pts: sal, color: "#b23a48", ancho: 2.4}],
+    ejes: ["Este (m)", "Norte (m)", "Elevación (m)"], caja: [1, 1, 2]});
+  enlazarChips("v3b", v => mapaCtl.vista(v));
+  Charts.xy($("#g-incl"), {series: [{nombre: "Entrada", x: d.incl.entrada.x, y: d.incl.entrada.y, color: "#2a9d8f", ancho: 3}, {nombre: "Salida", x: d.incl.salida.x, y: d.incl.salida.y, color: "#b23a48", dash: true, ancho: 2.2}],
+    puntos: [{nombre: "Alerta >1° (10 m)", x: d.incl.a10.x, y: d.incl.a10.y, color: "#e09f3e", r: 5}, {nombre: "Alerta >1° (100 m)", x: d.incl.a100.x, y: d.incl.a100.y, color: "#b23a48", r: 7, ancho: 3.2}],
+    refs: [{valor: -90, texto: "Objetivo −90°"}], xlabel: "Profundidad (m)", ylabel: "Inclinación (°)", unidad: {x: "m", y: "°"}, alto: 330});
+  Charts.xy($("#g-dist"), {series: [{nombre: "Error 3D", x: d.dist.x, y: d.dist.y, color: "#2f6690", area: true, ancho: 2.6}], xlabel: "Profundidad (m)", ylabel: "Error 3D (m)", unidad: {x: "m", y: "m"}, ancho: 560, alto: 300});
+  Charts.xy($("#g-plan"), {series: [{nombre: "Entrada", x: d.tray.entrada.x, y: d.tray.entrada.y, color: "#2a9d8f", ancho: 2.6}, {nombre: "Salida", x: d.tray.salida.x, y: d.tray.salida.y, color: "#b23a48", ancho: 2.2, dash: true}], xlabel: "Este (m)", ylabel: "Norte (m)", unidad: {x: "m", y: "m"}, ancho: 560, alto: 300});
+};
+
+/* --- Labores: cruces de cada sondaje con las labores --- */
+RENDER.labores = (cont, d) => {
+  let texto = "", modo = "todos", actual = null;
+  cont.innerHTML = `<div class="tarjeta">${cab("Cruces de sondajes con labores", `${d.sondajes.length} sondajes · ${fmt(d.segmentos, 0)} segmentos de labor · halo de ${d.halo} m`, "PlotLab")}
+    <div class="lab-g"><div class="lado-g"><input type="search" id="lb-bus" placeholder="Buscar plataforma o sondaje" style="width:100%">${chipsHTML("lb-modo", [["todos", "Todos"], ["con", "Con cruces"]], "todos")}<div id="lb-lista"></div></div>
+    <div id="lb-der"><div class="vacio">Seleccione un sondaje de la lista para ver sus cruces.</div></div></div></div>`;
+  const col = n => n >= 3 ? "#b23a48" : n >= 1 ? "#e09f3e" : "#8d99ae";
+  const lista = () => { const q = texto.trim().toLowerCase(); const f = d.sondajes.filter(s => (modo === "todos" || s.n_cruces > 0) && (!q || (s.plataforma + " " + s.sondaje).toLowerCase().includes(q))).slice(0, 250);
+    $("#lb-lista").innerHTML = f.map(s => `<div class="prog-item ${actual === s.i ? "act" : ""}" data-i="${s.i}"><div class="r1"><span>${esc(s.plataforma)}</span><span class="chipm" style="background:${s.n_cruces ? "var(--media-bg)" : "var(--baja-bg)"};color:${col(s.n_cruces)}">${s.n_cruces} cruce${s.n_cruces === 1 ? "" : "s"}</span></div><div class="r2">${esc(s.sondaje || "—")} · ${esc(s.estado || "")} · ${fmt(s.largo, 0)} m</div></div>`).join("") || `<div class="vacio" style="padding:14px">Sin resultados</div>`; };
+  lista();
+  $("#lb-bus").addEventListener("input", e => { texto = e.target.value; lista(); });
+  enlazarChips("lb-modo", v => { modo = v; lista(); });
+  $("#lb-lista").addEventListener("click", async e => {
+    const it = e.target.closest(".prog-item"); if (!it) return; actual = +it.dataset.i; lista(); const der = $("#lb-der"); der.innerHTML = `<div class="vacio">Calculando cruces…</div>`;
+    const t = await api().labor_detalle(actual); if (actual !== +it.dataset.i && false) return;
+    if (t.error){ der.innerHTML = `<div class="vacio">${esc(t.error)}</div>`; return; }
+    der.innerHTML = `<div class="kpis4">${kpi2("Sondaje", esc(t.plataforma), esc(t.sondaje || ""), "grad")}${kpi2("Largo planeado", fmt(t.largo, 1) + " m", "vertical desde el collar")}${kpi2("Niveles que cruza", String(t.cruces.length), `${t.n_cruces_total} segmentos dentro del halo`)}${kpi2("Cota del collar", fmt(t.collar[2], 1), "msnm", "neg")}</div>
+      <div class="dos"><div class="tarjeta" style="background:var(--panel)">${cab("Sección vertical", "Sondaje, halo y cruces")}<div id="lb-sec"></div></div>
+      <div class="tarjeta" style="background:var(--panel)">${cab("Vista 3D", "Rotar con arrastre · rueda = zoom", "", chipsHTML("lb-v3", [["iso", "ISO"], ["planta", "Planta"], ["derecha", "Derecha"]], "iso"))}<div class="mapa-caja" style="height:430px;background:var(--card)"><div id="lb-3d" style="position:absolute;inset:0"></div></div></div></div>
+      <div class="tarjeta">${cab("Detalle de cruces", "Un cruce por nivel (el más cercano al sondaje)")}${t.cruces.length ? tablaHTML(["Cota (msnm)", "Metraje del sondaje (m)", "Distancia horizontal (m)", "Lado"], t.cruces.map(c => [c.z, c.metraje, c.dist, c.x < 0 ? "Oeste" : "Este"])) : `<div class="vacio">Este sondaje no cruza labores dentro del halo.</div>`}</div>`;
+    Charts.seccion($("#lb-sec"), {ancho: 470, alto: 440, nombre: t.plataforma, largo: t.largo, collar: t.collar, fin: t.fin, cruces: t.cruces, halo: t.halo});
+    if (mapaCtl){ mapaCtl.destruir(); }
+    const lineas = [{nombre: t.plataforma, pts: [t.collar, t.fin], color: "#14213d", ancho: 4.5}, ...t.tramos.map(tr => ({nombre: "Labor", pts: tr, color: "#2f6690", ancho: 2.4}))];
+    mapaCtl = Charts.vista3d($("#lb-3d"), {lineas, puntos: [{nombre: "Collar", p: t.collar, color: "#b23a48", r: 6, etiqueta: t.plataforma}], ejes: ["Este (m)", "Norte (m)", "Elevación (m)"], caja: [1, 1, 1],
+      rangos: [[t.collar[0] - 60, t.collar[0] + 60], [t.collar[1] - 60, t.collar[1] + 60], [t.fin[2] - 10, t.collar[2] + 10]]});
+    enlazarChips("lb-v3", v => mapaCtl.vista(v));
+  });
+};
 
 /* ===== arranque ===== */
 function escalonar(){

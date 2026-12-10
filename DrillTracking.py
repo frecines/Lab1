@@ -5808,10 +5808,11 @@ class MyApp:
     def grafico_datos(self, nombre):
         """Series listas para dibujar en la página. Si falta algún archivo devuelve {'faltante': 'mensaje'}."""
         constructores = {'curva_s': self._graf_curva_s, 'avance': self._graf_avance, 'eficiencia': self._graf_eficiencia,
-                         'planta': self._graf_planta, 'almacen': self._graf_almacen}
+                         'planta': self._graf_planta, 'almacen': self._graf_almacen,
+                         'desviacion': self._graf_desviacion, 'labores': self._graf_labores}
         if nombre not in constructores:
             return {'error': f"Gráfico desconocido: {nombre}"}
-        if not hasattr(self, 'df') or self.df is None or self.df.empty:
+        if nombre not in ('desviacion', 'labores') and (not hasattr(self, 'df') or self.df is None or self.df.empty):
             return {'faltante': "Cargue la carpeta de reportes para ver este gráfico."}
         return constructores[nombre]()
 
@@ -5954,6 +5955,164 @@ class MyApp:
             res[clave] = {'etiquetas': etq[-26:] if clave == 'semanal' else etq, 'etapas': [{**e_, 'valores': e_['valores'][-26:] if clave == 'semanal' else e_['valores']} for e_ in etapas]}
         return res
 
+    def _graf_desviacion(self):
+        """Archivo de medición (CSV): trayectoria entrada/salida, inclinación suavizada con alertas, error 3D por profundidad
+        y desvío en planta. Mismos cálculos que PlotDesv (ventana clásica)."""
+        if not hasattr(self, 'df_csv') or self.df_csv is None or self.df_csv.empty:
+            return {'faltante': "Cargue el Archivo de Medición (.csv de Control Standard Rep) para ver la desviación."}
+        df = self.df_csv
+        idx_max = df['Profundidad'].idxmax()
+        entrada, salida = df.iloc[:idx_max + 1].copy(), df.iloc[idx_max:].copy()
+        id_hoyo = str(df['ID del Hoyo'].iloc[0]) if 'ID del Hoyo' in df.columns else "N/A"
+
+        def lista(serie, nd=3):
+            return [None if pd.isna(v) else round(float(v), nd) for v in serie]
+
+        def suave(sub):
+            limpio = sub.drop_duplicates(subset=['Profundidad']).sort_values('Profundidad')
+            x, y = limpio['Profundidad'].values, limpio['Inclinación'].values
+            if len(x) < 4:
+                return lista(x, 2), lista(y, 3)
+            x_new = np.linspace(x.min(), x.max(), 300)
+            return lista(x_new, 2), lista(make_interp_spline(x, y, k=3)(x_new), 3)
+        alertas = entrada.reset_index(drop=True)
+        alertas['d10'] = alertas['Inclinación'].diff().abs()
+        alertas['d100'] = alertas['Inclinación'].diff(periods=10).abs()
+        a10, a100 = alertas[alertas['d10'] > 1.0], alertas[alertas['d100'] > 1.0]
+        xi, yi = suave(entrada)
+        xo, yo = suave(salida)
+        comp = getattr(self, 'df_comp', None)
+        dist = {'x': [], 'y': []}
+        if comp is not None and len(comp):
+            c = comp.sort_values('Profundidad')
+            dist = {'x': lista(c['Profundidad'], 2), 'y': lista(c['Dist'], 3)}
+        tr = lambda d_: {'x': lista(d_['Este']), 'y': lista(d_['Norte']), 'z': lista(d_['Elevación'])}
+        return {'id': id_hoyo, 'cierre': self._n(getattr(self, 'error_cierre', 0), 3), 'maximo': self._n(getattr(self, 'error_max', 0), 3),
+                'prof_max': self._n(df['Profundidad'].max(), 1), 'puntos': int(len(df)),
+                'tray': {'entrada': tr(entrada), 'salida': tr(salida)},
+                'incl': {'entrada': {'x': xi, 'y': yi}, 'salida': {'x': xo, 'y': yo},
+                         'a10': {'x': lista(a10['Profundidad'], 2), 'y': lista(a10['Inclinación'], 3)},
+                         'a100': {'x': lista(a100['Profundidad'], 2), 'y': lista(a100['Inclinación'], 3)}},
+                'dist': dist}
+
+    # ---- Labores: cruces de cada sondaje con las labores (DXF) ----------------------------------------------------------
+    def _labores_segmentos(self):
+        """Segmentos (P1, P2) del DXF de labores como arreglos Nx3 (LINE y polilíneas 2D/3D). Se guarda en caché."""
+        ruta = getattr(self, 'labdxf', None)
+        if not ruta:
+            return None
+        cache = getattr(self, '_labores_cache', None)
+        if cache and cache[0] == ruta:
+            return cache[1], cache[2]
+        doc = ezdxf.readfile(ruta)
+        p1, p2 = [], []
+        for e in doc.modelspace().query('LINE POLYLINE LWPOLYLINE'):
+            t = e.dxftype()
+            try:
+                if t == 'LINE':
+                    p1.append(tuple(e.dxf.start)[:3])
+                    p2.append(tuple(e.dxf.end)[:3])
+                elif t == 'LWPOLYLINE':
+                    z = float(e.dxf.get('elevation', 0.0) or 0.0)
+                    pts = [(q[0], q[1], z) for q in e.get_points('xy')]
+                    cerrada = bool(e.closed)
+                    for a, b in zip(pts[:-1], pts[1:]):
+                        p1.append(a)
+                        p2.append(b)
+                    if cerrada and len(pts) > 2:
+                        p1.append(pts[-1])
+                        p2.append(pts[0])
+                elif t == 'POLYLINE':
+                    pts = [tuple(v.dxf.location)[:3] for v in e.vertices]
+                    for a, b in zip(pts[:-1], pts[1:]):
+                        p1.append(a)
+                        p2.append(b)
+            except Exception:
+                continue
+        P1, P2 = np.array(p1, dtype=float).reshape(-1, 3), np.array(p2, dtype=float).reshape(-1, 3)
+        self._labores_cache = (ruta, P1, P2)
+        return P1, P2
+
+    @staticmethod
+    def _cruces_sondaje(collar, largo, P1, P2, radio=30.0):
+        """Cruces del sondaje vertical (collar hacia abajo `largo` m) con los segmentos de labor que quedan dentro del halo
+        `radio`: mismo criterio que la ventana clásica (cualquiera de los extremos del segmento sirve), vectorizado."""
+        A = np.asarray(collar, dtype=float)
+        u = np.array([0.0, 0.0, -float(largo)])
+        L = float(np.linalg.norm(u))
+        if L == 0 or len(P1) == 0:
+            return []
+        uh = u / L
+
+        def evaluar(P):
+            v = P - A
+            proj = v @ uh
+            perp = np.linalg.norm(P - (A + np.outer(proj, uh)), axis=1)
+            return (proj >= 0) & (proj <= L) & (perp <= radio), proj, perp
+        ok1, pr1, pp1 = evaluar(P1)
+        ok2, pr2, pp2 = evaluar(P2)
+        cruces = []
+        for k in np.nonzero(ok1 | ok2)[0]:
+            if ok1[k]:
+                p, pr, pp = P1[k], pr1[k], pp1[k]
+            else:
+                p, pr, pp = P2[k], pr2[k], pp2[k]
+            cruces.append({'p': p, 'metraje': float(pr), 'dist': float(pp), 'tramo': (P1[k], P2[k])})
+        return cruces
+
+    def _filas_sondajes_labores(self):
+        base = getattr(self, 'BD_Union_total', None)
+        if base is None:
+            base = getattr(self, 'BD_Union', None)
+        if base is None:
+            return None
+        base = base.reset_index(drop=True)
+        return base[base['Plataforma'].notna() & base['ESTE'].notna() & base['NORTE'].notna() & base['ELEV'].notna() & base['LENGTH'].notna()]
+
+    def _graf_labores(self):
+        if not getattr(self, 'labdxf', None):
+            return {'faltante': "Cargue el Archivo de Labores (.dxf) para ver los cruces de cada sondaje."}
+        filas = self._filas_sondajes_labores()
+        if filas is None or filas.empty:
+            return {'faltante': "Cargue el Control de Proceso para conocer la ubicación de los sondajes."}
+        P1, P2 = self._labores_segmentos()
+        lista = []
+        for i, r in filas.iterrows():
+            cruces = self._cruces_sondaje([r['ESTE'], r['NORTE'], r['ELEV']], r['LENGTH'], P1, P2)
+            niveles = {round(c['p'][2] / 5.0) * 5 for c in cruces}
+            estado = str(r['Estado']).strip() if 'Estado' in filas.columns and pd.notna(r.get('Estado')) else ""
+            lista.append({'i': int(i), 'plataforma': str(r['Plataforma']), 'sondaje': "" if pd.isna(r.get('Sondaje')) else str(r['Sondaje']),
+                          'estado': estado, 'largo': self._n(r['LENGTH'], 1), 'n_cruces': len(niveles)})
+        return {'sondajes': lista, 'segmentos': int(len(P1)), 'halo': 30.0}
+
+    def labor_detalle(self, i):
+        """Cruces de un sondaje con las labores: sección vertical (distancia con signo vs elevación) y tramos para el 3D."""
+        filas = self._filas_sondajes_labores()
+        r = filas.loc[int(i)]
+        collar = np.array([float(r['ESTE']), float(r['NORTE']), float(r['ELEV'])])
+        largo = float(r['LENGTH'])
+        fin = collar - np.array([0.0, 0.0, largo])
+        P1, P2 = self._labores_segmentos()
+        cruces = self._cruces_sondaje(collar, largo, P1, P2)
+        por_nivel = {}
+        for c in cruces:
+            nivel = round(c['p'][2] / 5.0) * 5
+            if nivel not in por_nivel or c['dist'] < por_nivel[nivel]['dist']:
+                por_nivel[nivel] = c
+        salida, tramos, vistos = [], [], set()
+        for nivel in sorted(por_nivel, reverse=True):
+            c = por_nivel[nivel]
+            x = c['dist'] if c['p'][0] > collar[0] else -c['dist']
+            salida.append({'nivel': float(nivel), 'metraje': round(c['metraje'], 1), 'dist': round(c['dist'], 1), 'x': round(x, 1), 'z': round(float(c['p'][2]), 1)})
+        for c in cruces:
+            clave = (c['tramo'][0].tobytes(), c['tramo'][1].tobytes())
+            if clave not in vistos:
+                vistos.add(clave)
+                tramos.append([[round(float(v), 1) for v in c['tramo'][0]], [round(float(v), 1) for v in c['tramo'][1]]])
+        return {'plataforma': str(r['Plataforma']), 'sondaje': "" if pd.isna(r.get('Sondaje')) else str(r['Sondaje']), 'largo': round(largo, 1),
+                'collar': [round(float(v), 1) for v in collar], 'fin': [round(float(v), 1) for v in fin], 'cruces': salida, 'tramos': tramos[:400],
+                'n_cruces_total': len(cruces), 'halo': 30.0}
+
     # ---- estilo de los gráficos del Word ------------------------------------------------------------------------------
     @staticmethod
     def _rc_moderno():
@@ -5961,12 +6120,12 @@ class MyApp:
             'font.family': 'sans-serif', 'font.sans-serif': ['Segoe UI', 'Poppins', 'Inter', 'Helvetica Neue', 'DejaVu Sans'],
             'axes.spines.top': False, 'axes.spines.right': False, 'axes.edgecolor': '#c9ced6', 'axes.linewidth': 0.8,
             'axes.grid': True, 'axes.axisbelow': True, 'grid.color': '#e8ebf0', 'grid.linewidth': 0.8, 'grid.linestyle': '-',
-            'axes.labelcolor': '#2b3445', 'axes.titleweight': 'bold', 'axes.titlecolor': '#0f1328', 'axes.titlepad': 12,
+            'axes.labelcolor': '#2b3445', 'axes.titleweight': 'bold', 'axes.titlecolor': '#14213d', 'axes.titlepad': 12,
             'xtick.color': '#5d6b7e', 'ytick.color': '#5d6b7e', 'xtick.major.size': 0, 'ytick.major.size': 0,
             'figure.facecolor': 'white', 'axes.facecolor': '#fcfcfd', 'savefig.facecolor': 'white',
             'legend.frameon': False, 'lines.linewidth': 2.4, 'lines.solid_capstyle': 'round', 'patch.edgecolor': 'none',
             'patch.force_edgecolor': False,
-            'axes.prop_cycle': cycler(color=['#0f1328', '#ee6f57', '#e8478e', '#f4c24a', '#7a8cff', '#3dbba6', '#8a94a6']),
+            'axes.prop_cycle': cycler(color=['#14213d', '#2f6690', '#2a9d8f', '#e09f3e', '#8d99ae', '#6a4c93', '#b23a48']),
         }
 
     @staticmethod
@@ -5980,7 +6139,7 @@ class MyApp:
         fig._dt_moderno = True
         import matplotlib.colors as mcolors
         from matplotlib.patches import Rectangle
-        paleta = ['#0f1328', '#ee6f57', '#e8478e', '#f4c24a', '#7a8cff', '#3dbba6', '#8a94a6']
+        paleta = ['#14213d', '#2f6690', '#2a9d8f', '#e09f3e', '#8d99ae', '#6a4c93', '#b23a48']
         mapa = {}
 
         def clave_color(color):
@@ -6065,7 +6224,7 @@ class MyApp:
             titulo = ax.get_title()
             if titulo:
                 ax.set_title('', loc='center')
-                ax.set_title(titulo, loc='left', fontsize=12.5, fontweight='bold', color='#0f1328', pad=12)
+                ax.set_title(titulo, loc='left', fontsize=12.5, fontweight='bold', color='#14213d', pad=12)
             # área sutil bajo la línea "Real"
             candidatas = [l for l in lineas if 'real' in str(l.get_label()).lower()]
             for l in candidatas[:1]:
@@ -8382,6 +8541,13 @@ class Api:
     def grafico(self, nombre):
         try:
             return self._app.grafico_datos(nombre)
+        except Exception as e:
+            traceback.print_exc()
+            return {"error": f"{type(e).__name__}: {e}"}
+
+    def labor_detalle(self, i):
+        try:
+            return self._app.labor_detalle(int(i))
         except Exception as e:
             traceback.print_exc()
             return {"error": f"{type(e).__name__}: {e}"}
