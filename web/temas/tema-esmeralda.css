@@ -1,0 +1,7 @@
+/* Tema Esmeralda (minería / agro / sostenibilidad). Se carga DESPUÉS de tokens.css en index.html:  <link rel="stylesheet" href="temas/tema-esmeralda.css"> */
+:root{
+  --fondo:#e4ebe7; --bg:#e4ebe7; --card:#f3f7f4; --borde:#d6e1da; --hover:#d6e1da55; --sel:#d6e1da;
+  --negro:#0f3d33; --acento:#1f7a63; --linea:#0f3d33;
+  --grad:linear-gradient(135deg,#0f3d33 0%,#1f7a63 60%,#2f9e7f 100%);
+  --serie-1:#0f3d33; --serie-2:#1f7a63; --serie-3:#d9a441; --serie-4:#7aa6a0; --serie-5:#8c9a94; --serie-6:#7a5c99; --serie-7:#b0413e; --serie-8:#4f86a8; --serie-9:#9ab973; --serie-10:#9a7b4f; 
+}

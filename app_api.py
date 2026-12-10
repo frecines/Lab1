@@ -174,7 +174,7 @@ class Api:
     # ------------------------------------------------------------- selector
     @seguro
     def inicio(self):
-        return {"tema": self._ajustes.get("tema", "claro"),
+        return {"tema": self._ajustes.get("tema", "claro"), "tema_color": self._ajustes.get("tema_color", "base"),
                 "raices": {m: self._ajustes.get("raiz_" + m, carpeta_por_defecto(m)) for m in qp.MODOS},
                 "modos": [{"clave": k, "titulo": v["titulo"], "subtitulo": v["subtitulo"]}
                           for k, v in qp.MODOS.items()]}
@@ -187,6 +187,13 @@ class Api:
     @seguro
     def tour_marcar(self, modo, visto=True):
         self._ajustes.set("tour_" + modo, bool(visto))
+
+    @seguro
+    def set_tema_color(self, nombre):
+        """Colores de la interfaz: base (azul), esmeralda, grafito o burdeos (web/temas)."""
+        if nombre not in ("base", "esmeralda", "grafito", "burdeos"):
+            raise ValueError("Tema de color desconocido.")
+        self._ajustes.set("tema_color", nombre)
 
     @seguro
     def set_tema(self, tema):

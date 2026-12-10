@@ -3,7 +3,7 @@
 let _inicio = null;
 
 async function mostrarInicio() {
-  if (!_inicio) _inicio = await api("inicio");
+  if (!_inicio) { _inicio = await api("inicio"); aplicarTemaColor(_inicio.tema_color); }
   const raiz = vaciar($("#raiz"));
   raiz.append(h("div", { class: "inicio" }, h("div", { class: "arriba" }, botonAcerca()), h("div", { class: "centro" },
       h("img", { src: "icono.png", alt: "", width: 92, height: 92, style: { display: "block", margin: "0 auto 4px" } }),

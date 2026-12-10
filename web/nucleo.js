@@ -190,6 +190,13 @@ const botonAcerca = () => h("div", { class: "botones-cab" },
   h("button", { onclick: abrirEstilo, title: "Tamaño de puntos y textos, sombreado y códigos de los gráficos" }, "Estilo de gráficos"),
   h("button", { onclick: acercaDe, title: "Acerca de" }, "Acerca de"));
 
+/* ------------------------------------------------------------ colores de la interfaz (temas del kit) */
+const TEMAS_COLOR = [["base", "Azul (predeterminado)"], ["esmeralda", "Esmeralda"], ["grafito", "Grafito"], ["burdeos", "Burdeos"]];
+function aplicarTemaColor(nombre) {
+  const enlace = document.getElementById("tema-kit");
+  if (enlace) enlace.href = `temas/tema-${TEMAS_COLOR.some(([k]) => k === nombre) ? nombre : "base"}.css`;
+}
+
 /* ------------------------------------------------------------ estilo de gráficos */
 const AJUSTES_ESTILO = [
   { k: "escala_puntos", t: "Tamaño de los puntos", paso: 0.1, u: "×" },
@@ -238,7 +245,10 @@ async function abrirEstilo() {
       casilla("sombreado", "Mostrar el sombreado de las bandas (±2SD / ±3SD, zona aceptable)"),
       casilla("mostrar_codigos", "Mostrar el código de las muestras erróneas o fuera de límite"),
       h("p", { class: "nota" }, "Se aplica a los gráficos en pantalla, a los PNG guardados y a los informes Word. ",
-        "Los valores se guardan en este equipo.")),
+        "Los valores se guardan en este equipo."),
+      h("h2", { style: { marginTop: "16px" } }, "Colores de la interfaz"),
+      selectorDe(TEMAS_COLOR, (document.getElementById("tema-kit").getAttribute("href").match(/tema-(\w+)\.css/) || [0, "base"])[1], async (v) => {
+        aplicarTemaColor(v); try { await api("set_tema_color", v); } catch (e) { aviso(e.message, "error"); } })),
     vista);
   const restablecer = () => {
     Object.assign(cfg, info.defecto);
@@ -269,6 +279,7 @@ const ICONOS = {
   grafico: "M5 20V10M12 20V4M19 20v-7", word: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6",
   excel: "M4 4h16v16H4zM4 9h16M4 14h16M10 4v16", bajar: "M12 3v12M7 10l5 5 5-5M4 20h16", diana: "M12 12m-8 0a8 8 0 1 0 16 0a8 8 0 1 0-16 0M12 2v4M12 18v4M2 12h4M18 12h4",
   libro: "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11", frasco: "M9 3h6M10 3v6L4 19a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1l-6-10V3",
+  buscar: "M11 11m-7 0a7 7 0 1 0 14 0a7 7 0 1 0-14 0M21 21l-4.3-4.3",
   guia: "M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h0", percent: "M19 5L5 19M7 7m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0M17 17m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0", escudo: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",
 };
 function icono(nombre, px = 28) {
@@ -289,22 +300,31 @@ function cinta(grupos) {
 /* ------------------------------------------------------------ estructura de modulo */
 /* paginas: [{nombre, render(cont)}]. Cada visita vuelve a pintar la pagina.
    La barra de opciones va a la derecha y los accesos directos (cinta) arriba. */
-const Modulo = { paginas: [], actual: 0, cont: null, lateral: null };
+const Modulo = { paginas: [], actual: 0, cont: null, lateral: null, titulo: null, marca: "", proyecto: "" };
+/* Icono de cada pagina en la barra lateral (nombres de ICONOS) */
+const ICONO_PAGINA = { "Proyecto": "carpeta", "Entradas": "subir", "Importación": "subir", "Parámetros": "ajustes", "Datos": "tabla", "Ajustes": "libro",
+  "Resultados": "tabla", "Consultas": "buscar", "LPD": "diana", "Gráficos": "grafico", "Densidad": "frasco", "Round Robin": "recalcular", "Exportar": "excel",
+  "Blancos": "frasco", "Duplicados": "grafico", "Estándares": "escudo", "Control externo": "cambiar", "Lab. secundario": "cambiar",
+  "Ratio de inserción": "percent", "Informe y exportar": "word" };
 function montarModulo({ marca, sub, nombreProyecto, paginas, inicio = 0, accesos = [] }) {
-  Modulo.paginas = paginas; Modulo.actual = inicio;
-  const lateral = h("div", { class: "lateral" }, h("div", { class: "marca" }, "Opciones", h("small", null, sub)),
-    paginas.map((p, i) => h("a", { onclick: () => irA(i) }, p.nombre)));
+  Modulo.paginas = paginas; Modulo.actual = inicio; Modulo.marca = marca; Modulo.proyecto = nombreProyecto;
+  const nav = h("nav", null, paginas.map((p, i) => h("a", { class: "nav-item", title: p.nombre, onclick: () => irA(i) }, icono(ICONO_PAGINA[p.nombre] || "tabla", 22), h("span", { class: "et" }, p.nombre))));
+  const lateral = h("aside", { class: "lateral side" },
+    h("div", { class: "logo", title: "Acerca de", onclick: acercaDe }, h("img", { src: "icono.png", alt: "Módulo QAQC" })), nav,
+    h("div", { class: "abajo" }, h("button", { class: "nav-item", style: { background: "none" }, title: "Cambiar de proyecto o de módulo", onclick: cambiarProyecto }, icono("cambiar", 22), h("span", { class: "et" }, "Cambiar"))));
   const cont = h("div", { class: "pagina" });
-  const cab = h("div", { class: "cabecera" }, h("div", { class: "espacio", html: `<b>${marca}</b> · ` }, nombreProyecto), botonAcerca());
-  vaciar($("#raiz")).append(h("div", { class: "app" }, h("div", { class: "principal" }, cab, cinta(accesos), cont), lateral));
-  Modulo.cont = cont; Modulo.lateral = lateral;
+  const titulo = h("h1", null, paginas[inicio].nombre);
+  const top = h("div", { class: "top" }, h("div", { class: "titulos" }, titulo, h("p", { class: "sub" }, `${marca} · ${nombreProyecto}`)), h("div", { class: "espacio" }), botonAcerca());
+  vaciar($("#raiz")).append(h("div", { class: "app" }, lateral, h("div", { class: "contenido principal" }, top, cinta(accesos), cont)));
+  Modulo.cont = cont; Modulo.lateral = lateral; Modulo.titulo = titulo;
   return irA(inicio);
 }
 const irAPagina = (nombre) => irA(Modulo.paginas.findIndex((p) => p.nombre === nombre));
 const cambiarProyecto = () => window.mostrarInicio();
 async function irA(i) {
   Modulo.actual = i;
-  [...Modulo.lateral.querySelectorAll("a")].forEach((a, j) => a.classList.toggle("sel", i === j));
+  [...Modulo.lateral.querySelectorAll("nav a")].forEach((a, j) => a.classList.toggle("sel", i === j));
+  if (Modulo.titulo) Modulo.titulo.textContent = Modulo.paginas[i].nombre;
   const cont = vaciar(Modulo.cont);
   cont.className = "pagina";
   const fin = esperar("Cargando…");

@@ -1,0 +1,7 @@
+/* Tema Grafito (industrial / finanzas). Se carga DESPUÉS de tokens.css en index.html:  <link rel="stylesheet" href="temas/tema-grafito.css"> */
+:root{
+  --fondo:#e9eaec; --bg:#e9eaec; --card:#f5f5f6; --borde:#dcdde0; --hover:#dcdde055; --sel:#dcdde0;
+  --negro:#1f2328; --acento:#3b4a5c; --linea:#1f2328;
+  --grad:linear-gradient(135deg,#1f2328 0%,#3b4a5c 60%,#566b82 100%);
+  --serie-1:#1f2328; --serie-2:#3b4a5c; --serie-3:#0e8f8a; --serie-4:#d08a1f; --serie-5:#8b95a1; --serie-6:#6c5a9e; --serie-7:#b23a48; --serie-8:#4c7aa6; --serie-9:#7fa68a; --serie-10:#9a7b4f; 
+}

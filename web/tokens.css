@@ -1,0 +1,25 @@
+/* ==========================================================================================================
+   TOKENS DE DISEÑO — única fuente de colores y medidas del kit.
+   Para cambiar la identidad de una app basta con redefinir las variables de este bloque (o cargar un
+   archivo de /temas DESPUÉS de este). Ningún otro archivo tiene colores "de marca" fijos.
+   Regla 60-30-10:  60 % neutros (--fondo, --card, --panel)  ·  30 % color principal (--negro, --grad)  ·  10 % acentos (series, estados)
+   ========================================================================================================== */
+:root{
+  /* Neutros */
+  --fondo:#e6eaf0; --bg:#e6eaf0; --card:#f4f6f9; --panel:#ffffff; --borde:#d9dfe8; --texto:#17202e; --suave:#66738a; --hover:#e9edf3; --sel:#dde8f4;
+  /* Color principal (barra lateral, botones oscuros, tarjeta destacada) */
+  --negro:#14213d; --negro-t:#ffffff; --acento:#2f6690; --linea:#14213d;
+  --grad:linear-gradient(135deg,#14213d 0%,#244b73 55%,#2f6690 100%);
+  /* Estados semánticos */
+  --ok:#2a9d6f; --alta:#b23a48; --media:#c98a1b; --baja:#7b8798;
+  --alta-bg:#f3dde0; --media-bg:#f8ebd0; --baja-bg:#e6eaf0; --dif-bg:#f3dde0; --ok-bg:#d9eeea;
+  /* Series de gráficos (charts.js las lee de aquí: serie-1 es la principal) */
+  --serie-1:#14213d; --serie-2:#2f6690; --serie-3:#2a9d8f; --serie-4:#e09f3e; --serie-5:#8d99ae; --serie-6:#6a4c93; --serie-7:#b23a48; --serie-8:#5b8bb5; --serie-9:#81b29a; --serie-10:#9a7b4f;
+  /* Pasteles para cuadros de íconos */
+  --p-naranja:#f9ecd2; --p-lila:#dce6f3; --p-gris:#e6eaf0; --p-verde:#d9eeea; --p-rojo:#f3dde0; --p-amarillo:#f8edd0;
+  /* Compatibilidad con nombres antiguos */
+  --coral:var(--acento); --rosa:var(--serie-3); --amarillo:var(--serie-4); --azul:var(--serie-8); --menta:var(--serie-3);
+  /* Sombras y tipografía */
+  --sombra:0 8px 26px rgba(20,33,61,.12);
+  --fuente:"Poppins","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;
+}

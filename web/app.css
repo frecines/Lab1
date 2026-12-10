@@ -1,20 +1,13 @@
 :root{
-  --fondo:#F3F4F6; --panel:#fff; --texto:#1F2933; --suave:#6B7280; --borde:#D5D9E0;
-  --acento:#B45F06; --acento2:#C9741A; --acento-t:#fff; --lateral:#2B323B; --lateral-t:#E5E7EB;
-  --alt:#F7F8FA; --cab:#E5E7EB; --ok:#2F5D0B; --ok-f:#DDF2C9; --warn:#7A4B00; --warn-f:#FCE8B8;
-  --bad:#8B1A14; --bad-f:#F8CFCC; --info:#1F4E9A; --info-f:#DCE8FA; --mute:#6B7280; --gris:#d9dde3;
-  --sombra:0 6px 24px rgba(15,23,42,.14);
-}
-:root[data-tema="oscuro"]{
-  --fondo:#171B20; --panel:#222831; --texto:#E8EAED; --suave:#9AA3AF; --borde:#3A424D;
-  --acento:#E0953A; --acento2:#F0A64B; --acento-t:#1B1F24; --lateral:#101418; --lateral-t:#D7DBE0;
-  --alt:#1D232A; --cab:#2E3640; --ok:#B8E6A0; --ok-f:#243a1c; --warn:#F5D58A; --warn-f:#44361a;
-  --bad:#F5B5B0; --bad-f:#472322; --info:#A9C8F5; --info-f:#1f3250; --mute:#9AA3AF; --gris:#2E3640;
-  --sombra:0 6px 24px rgba(0,0,0,.5);
+  /* Las variables de la paleta salen de tokens.css (kit de interfaz); aqui solo se adaptan los nombres que usa la aplicacion. */
+  --acento2:var(--serie-2); --acento-t:var(--negro-t); --lateral:var(--negro); --lateral-t:#fff;
+  --alt:var(--card); --cab:var(--hover); --ok-f:var(--ok-bg); --warn:var(--media); --warn-f:var(--media-bg);
+  --bad:var(--alta); --bad-f:var(--alta-bg); --info:var(--acento); --info-f:var(--sel); --mute:var(--suave); --gris:var(--hover);
+  --fondo-inicio:#F3F4F6; --borde-inicio:#D5D9E0;
 }
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
-body{background:var(--fondo);color:var(--texto);font:14px/1.45 "Segoe UI",Inter,Arial,sans-serif;overflow:hidden}
+body{background:var(--fondo);color:var(--texto);font:14px/1.45 var(--fuente);overflow:hidden}
 #raiz{height:100%}
 h1{font-size:22px;margin:0 0 4px;font-weight:600} h2{font-size:15px;margin:0 0 8px;font-weight:600}
 .sub{color:var(--suave);margin:0 0 14px} .nota{color:var(--suave);font-size:12.5px}
@@ -51,12 +44,6 @@ input[type=checkbox]{accent-color:var(--acento)}
 
 /* ventana del modulo */
 .app{display:grid;grid-template-columns:minmax(0,1fr) 210px;grid-template-rows:minmax(0,1fr);height:100%}
-.lateral{background:var(--lateral);color:var(--lateral-t);padding:10px 8px;overflow:auto}
-.lateral .marca{padding:6px 10px 14px;font-weight:600;font-size:15px}
-.lateral .marca small{display:block;font-weight:400;opacity:.7;font-size:12px}
-.lateral a{display:block;padding:9px 10px;border-radius:6px;margin:1px 0;cursor:pointer;user-select:none}
-.lateral a:hover:not(.sel){background:rgba(255,255,255,.08)}
-.lateral a.sel{background:var(--acento);color:var(--acento-t);font-weight:600}
 .principal{display:flex;flex-direction:column;min-width:0;min-height:0;height:100%}
 .cabecera{background:var(--panel);border-bottom:1px solid var(--borde);padding:9px 18px;display:flex;gap:10px;align-items:center}
 .cabecera .espacio{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -132,7 +119,6 @@ td select{min-width:150px}
 .badge.obl{background:var(--warn-f);color:var(--warn)} .badge.hecho{background:var(--ok-f);color:var(--ok)}
 .paso-n{display:inline-block;width:24px;height:24px;line-height:24px;text-align:center;border-radius:50%;background:var(--acento);color:var(--acento-t);font-weight:700;margin-right:8px;font-size:13px}
 /* barra de opciones a la derecha y cinta de accesos directos */
-.lateral{border-left:1px solid var(--borde)}
 .cinta{display:flex;gap:2px;background:var(--panel);border-bottom:1px solid var(--borde);padding:6px 12px 0;flex-wrap:wrap;flex-shrink:0}
 .cinta .grupo{display:flex;flex-direction:column;align-items:center;padding:0 8px;border-right:1px solid var(--borde)}
 .cinta .grupo:last-child{border-right:0}
@@ -151,3 +137,89 @@ td select{min-width:150px}
 .vista-estilo{display:flex;flex-direction:column;gap:10px;min-width:0}.vista-estilo img{max-width:100%;height:auto;border:1px solid var(--borde);border-radius:8px;background:#fff}
 @media (max-width:900px){.estilo-cuerpo{grid-template-columns:1fr}}
 .vista-estilo img{max-height:330px;object-fit:contain;align-self:center}
+
+
+/* ======================================================================================================
+   KIT DE INTERFAZ (estilo "Analytics"): barra lateral oscura con iconos, titulo grande, tarjetas redondeadas.
+   Todos los colores salen de tokens.css; para otra identidad visual se cambia ese archivo o se elige un tema.
+   ====================================================================================================== */
+button{border:0;border-radius:12px;background:var(--card);padding:8px 16px;transition:background-color .2s ease,transform .2s ease,box-shadow .2s ease}
+button:hover:not(:disabled){background:var(--hover);transform:translateY(-1px)}
+button.pri{background:var(--negro);color:var(--negro-t)}
+button.pri:hover:not(:disabled){background:var(--negro);opacity:.9}
+button.chico{padding:3px 10px;border-radius:10px}
+input,select,textarea{background:var(--panel);border:1px solid var(--borde);border-radius:12px;padding:7px 11px}
+input:focus,select:focus,textarea:focus{outline:2px solid color-mix(in srgb,var(--acento) 35%,transparent);border-color:var(--acento)}
+.tarjeta{background:var(--card);border:0;border-radius:26px;padding:20px 22px}
+.tarjeta>h2{color:var(--texto);font-size:14px;text-transform:none;letter-spacing:.2px}
+.tabla{border:0;border-radius:16px;background:var(--panel)}
+th{background:var(--card);color:var(--suave);font-weight:500;border-right:0}
+td{border-right:0}
+tbody tr:nth-child(even){background:color-mix(in srgb,var(--card) 55%,var(--panel))}
+.tabs{gap:18px;border-bottom:1px solid var(--borde)}
+.tabs button{padding:6px 0 10px;border-radius:0;background:none;font-weight:500;transform:none}
+.tabs button.sel{border-bottom-color:var(--negro)}
+.chip,.badge{background:var(--hover)}
+.lista{border:0;border-radius:18px}
+.lista .it.sel{background:var(--negro);color:var(--negro-t)}
+.visor img{border-radius:14px;border:0}
+
+/* cascaron del modulo */
+.app{display:grid;grid-template-columns:96px minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100%;padding:12px;gap:16px;overflow:hidden}
+.side{background:var(--negro);color:#fff;min-height:0;display:flex;flex-direction:column;align-items:center;padding:16px 8px 14px;border-radius:28px;z-index:5}
+.side .logo{width:56px;height:56px;margin-bottom:14px;cursor:pointer;flex:none;display:grid;place-items:center;background:none;padding:0}
+.side .logo img{width:100%;height:100%;display:block}
+.side .logo:hover{transform:scale(1.06)}
+.side nav{display:flex;flex-direction:column;gap:5px;width:100%;flex:1;overflow:auto;scrollbar-width:none;padding-bottom:6px}
+.nav-item{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;width:100%;padding:10px 4px 8px;border-radius:18px;background:none;border:0;color:#aeb2c6;cursor:pointer;user-select:none;transition:background-color .3s ease,color .3s ease}
+.nav-item .et{font-size:10.5px;font-weight:500;line-height:1.1;text-align:center}
+.nav-item svg{transition:transform .25s ease}
+.nav-item:hover:not(.sel){color:#fff;background:#ffffff14;transform:none}
+.nav-item:hover svg{transform:scale(1.1)}
+.nav-item.sel{background:#e9edf3;color:var(--negro);font-weight:600}
+.side .abajo{width:100%;padding-top:8px;border-top:1px solid #ffffff22}
+.contenido{display:flex;flex-direction:column;min-width:0;min-height:0;height:100%}
+.top{display:flex;align-items:center;gap:14px;padding:2px 4px 10px 2px;flex-shrink:0}
+.top h1{margin:0;font-size:28px;font-weight:600;letter-spacing:-.3px;white-space:nowrap}
+.top .sub{margin:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top .titulos{min-width:0}
+.top .espacio{flex:1}
+.pagina{padding:8px 6px 18px 4px}
+.pagina>h1:first-child{display:none}                       /* el titulo grande ya esta en la barra superior */
+.pagina>h1:first-child+.sub{margin-top:0}
+.cinta{background:none;border:0;padding:0 0 10px;gap:10px;flex-shrink:0}
+.cinta .grupo{border:0;padding:0;background:var(--card);border-radius:20px;padding:6px 10px 2px}
+.cinta .gnombre{font-size:10.5px;text-transform:uppercase;letter-spacing:.5px}
+.bcinta{border-radius:14px;min-width:60px;color:var(--texto);background:none}
+.bcinta svg{color:var(--acento)}
+.bcinta:hover:not(:disabled){background:var(--panel);transform:none}
+.botones-cab{display:flex;gap:8px}
+.top button{background:var(--panel)}
+
+/* ventanas, avisos y espera */
+.fondo{background:rgba(10,14,24,.5)}
+.modal{border:0;border-top:6px solid var(--acento);border-radius:22px;box-shadow:var(--sombra)}
+.modal .cab{border-bottom:0;padding:16px 22px 6px}.modal .pie{border-top:0;padding:10px 22px 18px}
+.modal .cuerpo{padding:8px 22px 14px}
+.aviso{border:0;border-left:6px solid var(--acento);border-radius:16px;background:var(--panel)}
+.ocupado{background:transparent;align-items:flex-end;padding-bottom:22px}
+.ocupado::before{content:"";position:fixed;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,var(--acento),var(--serie-8));animation:corre-i 1.15s ease-in-out infinite;width:38%}
+.ocupado .caja{background:var(--negro);color:var(--negro-t);border-radius:20px;padding:10px 20px;box-shadow:var(--sombra);margin-left:96px}
+.rueda{width:16px;height:16px;border:2.5px solid #fff5;border-top-color:#fff}
+@keyframes corre-i{0%{transform:translateX(-110%)}100%{transform:translateX(270%)}}
+.guia-burbuja{border:0;border-radius:22px}
+.guia-resalte{border-radius:16px}
+.menu-ctx{border:0;border-radius:16px}
+.menu-ctx a:hover{background:var(--negro);color:var(--negro-t)}
+.paso-n{background:var(--negro);color:var(--negro-t)}
+.badge.obl{background:var(--media-bg);color:var(--media)} .badge.hecho{background:var(--ok-bg);color:var(--ok)}
+
+/* pantalla inicial: se mantiene el diseno anterior (logo, titulo y dos tarjetas blancas) */
+.inicio{background:var(--fondo-inicio)}
+.inicio .modo{border:2px solid var(--borde-inicio);background:#fff;border-radius:16px;color:#1F2933}
+.inicio .modo small{color:#6B7280}
+.inicio .modo:hover{border-color:var(--acento);background:#F7F8FA}
+.inicio button:not(.modo){background:#fff;border:1px solid var(--borde-inicio);border-radius:6px}
+.inicio h1,.inicio .sub{color:#1F2933}.inicio .sub{color:#6B7280}
+.proy{color:#1F2933}.proy .tarjeta,.proy .lista{background:#fff}
+@media (max-width:900px){.app{grid-template-columns:72px minmax(0,1fr)}}

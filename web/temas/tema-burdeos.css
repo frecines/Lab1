@@ -1,0 +1,7 @@
+/* Tema Burdeos (corporativo clásico). Se carga DESPUÉS de tokens.css en index.html:  <link rel="stylesheet" href="temas/tema-burdeos.css"> */
+:root{
+  --fondo:#ece8e8; --bg:#ece8e8; --card:#f7f4f4; --borde:#e1d9d9; --hover:#e1d9d955; --sel:#e1d9d9;
+  --negro:#3b1220; --acento:#7a2e45; --linea:#3b1220;
+  --grad:linear-gradient(135deg,#3b1220 0%,#7a2e45 60%,#a24a62 100%);
+  --serie-1:#3b1220; --serie-2:#7a2e45; --serie-3:#2f7f86; --serie-4:#d9a13a; --serie-5:#9a8f93; --serie-6:#4d6a8f; --serie-7:#b0413e; --serie-8:#6f8f7a; --serie-9:#a8a14a; --serie-10:#7a6a55; 
+}
