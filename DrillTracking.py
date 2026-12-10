@@ -5804,7 +5804,26 @@ class MyApp:
             tal = None
         meta = META_TOTAL_PROYECTO if 'META_TOTAL_PROYECTO' in globals() else None
         total = float(df['Avance Turno'].fillna(0).sum())
+        # Analítica: metros por semana (miércoles a martes, como el Word) y por mes de pago (20 al 19)
+        por_dia = df.groupby('Fecha')['Avance Turno'].sum().fillna(0)
+        semanal = por_dia.resample('W-TUE').sum().tail(20)
+        mensual = por_dia.groupby([self._mes_personalizado(f) for f in por_dia.index]).sum().tail(12)
+        meses = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
+        resumen_maq = []
+        for m in maquinas:
+            g = df[df['Maquina'] == m]
+            ult = g['Fecha'].max()
+            ultimos7 = g[g['Fecha'] > fin - pd.Timedelta(days=7)]['Avance Turno'].sum()
+            resumen_maq.append({'nombre': m, 'metros_7d': round(float(ultimos7), 1), 'ultimo': self._f(ult),
+                                'desfase': int((fin - ult).days),
+                                'iniciales': (m[:2] if len(re.split(r"[\s\-]+", m)) == 1 else "".join(x[0] for x in re.split(r"[\s\-]+", m) if x)[:3]).upper()})
+        resumen_maq.sort(key=lambda x: (-x['metros_7d'], x['nombre']))
         return {
+            'analitica': {'semanal': {'etiquetas': [self._f(x)[:5] for x in semanal.index], 'valores': [round(float(v), 1) for v in semanal.values],
+                                      'titulo': 'Metros por semana (cierre martes)'},
+                          'mensual': {'etiquetas': [f"{meses[p.month - 1]} {str(p.year)[2:]}" for p in mensual.index],
+                                      'valores': [round(float(v), 1) for v in mensual.values], 'titulo': 'Metros por mes de pago (20 al 19)'}},
+            'maquinas_resumen': resumen_maq,
             'vacio': False, 'corte': self._f(fin), 'desde': self._f(ini),
             'kpis': {'metros': round(total, 1), 'meta': meta, 'pct_meta': None if not meta else round(total / meta * 100, 1),
                      'hojas': int(len(df)), 'maquinas': len(maquinas),
@@ -8025,6 +8044,14 @@ class Api:
         except Exception as e:
             traceback.print_exc()
             return {"error": f"{type(e).__name__}: {e}"}
+
+    def salir(self):
+        """Cierra todas las ventanas (principal y de gráficos)."""
+        for v in list(webview.windows):
+            try:
+                v.destroy()
+            except Exception:
+                pass
 
     def abrir_revision(self):
         ruta = os.path.abspath(f"revision_{datetime.now():%Y-%m-%d}.xlsx")

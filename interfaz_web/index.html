@@ -6,241 +6,384 @@
 <title>DRILLTRACKING - Seguimiento MREDP 2026</title>
 <style>
 :root{
-  --bg:#f3f5f8; --panel:#ffffff; --borde:#d9dee6; --texto:#1c2430; --suave:#5d6b7e; --prim:#1f4e78; --prim-t:#ffffff;
-  --acento:#2f6fb0; --ok:#2e8b57; --alta:#c0392b; --media:#d98c00; --baja:#7b8794; --hover:#eaf1f8; --sel:#dbe8f6;
-  --alta-bg:#fde4e1; --media-bg:#fff1cf; --baja-bg:#eceff3; --dif-bg:#fde4e1; --ok-bg:#e3f4ea; --sombra:0 2px 10px rgba(20,35,60,.12);
+  --bg:#ffffff; --card:#f5f5f6; --panel:#ffffff; --borde:#e4e6ea; --texto:#121317; --suave:#6b7280; --negro:#0b0b0d; --negro-t:#ffffff;
+  --acento:#1c2b5a; --linea:#1c2b5a; --hover:#ececee; --sel:#e4e8f3; --ok:#2e8b57; --alta:#c0392b; --media:#d98c00; --baja:#7b8794;
+  --alta-bg:#fde4e1; --media-bg:#fff1cf; --baja-bg:#eceff3; --dif-bg:#fde4e1; --ok-bg:#e3f4ea; --sombra:0 6px 22px rgba(20,25,40,.10);
+  --p-naranja:#fde8c8; --p-lila:#e3e5fb; --p-gris:#e9e9ec; --p-verde:#dcf2e5; --p-rojo:#fde1de;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-tema="claro"]){
-    --bg:#141a22; --panel:#1c2430; --borde:#334155; --texto:#e6ebf2; --suave:#9aa8bb; --prim:#2f6fb0; --prim-t:#fff;
-    --acento:#6aa6e0; --hover:#243245; --sel:#2b4262; --alta-bg:#4a2220; --media-bg:#493812; --baja-bg:#2a3340; --dif-bg:#4a2220; --ok-bg:#16382a; --sombra:0 2px 12px rgba(0,0,0,.5);
+    --bg:#101216; --card:#1a1d23; --panel:#20242c; --borde:#2f343e; --texto:#eceef2; --suave:#9aa3b2; --negro:#000; --negro-t:#fff;
+    --acento:#8fb0ff; --linea:#8fb0ff; --hover:#272c36; --sel:#2a3550; --alta-bg:#4a2220; --media-bg:#493812; --baja-bg:#2a3340; --dif-bg:#4a2220; --ok-bg:#16382a;
+    --sombra:0 6px 22px rgba(0,0,0,.5); --p-naranja:#4a3a1c; --p-lila:#2b2f55; --p-gris:#2b2f38; --p-verde:#1b3b2b; --p-rojo:#4a2220;
   }
 }
 :root[data-tema="oscuro"]{
-  --bg:#141a22; --panel:#1c2430; --borde:#334155; --texto:#e6ebf2; --suave:#9aa8bb; --prim:#2f6fb0; --prim-t:#fff;
-  --acento:#6aa6e0; --hover:#243245; --sel:#2b4262; --alta-bg:#4a2220; --media-bg:#493812; --baja-bg:#2a3340; --dif-bg:#4a2220; --ok-bg:#16382a; --sombra:0 2px 12px rgba(0,0,0,.5);
+  --bg:#101216; --card:#1a1d23; --panel:#20242c; --borde:#2f343e; --texto:#eceef2; --suave:#9aa3b2; --negro:#000; --negro-t:#fff;
+  --acento:#8fb0ff; --linea:#8fb0ff; --hover:#272c36; --sel:#2a3550; --alta-bg:#4a2220; --media-bg:#493812; --baja-bg:#2a3340; --dif-bg:#4a2220; --ok-bg:#16382a;
+  --sombra:0 6px 22px rgba(0,0,0,.5); --p-naranja:#4a3a1c; --p-lila:#2b2f55; --p-gris:#2b2f38; --p-verde:#1b3b2b; --p-rojo:#4a2220;
 }
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
-body{font:14px/1.4 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif;background:var(--bg);color:var(--texto);display:flex;flex-direction:column;overflow:hidden}
+body{font:14px/1.45 "Poppins","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;background:var(--bg);color:var(--texto);overflow:hidden}
 button{font:inherit;color:inherit;cursor:pointer}
-header{background:var(--prim);color:var(--prim-t);display:flex;align-items:center;gap:16px;padding:0 16px;height:48px;flex:none}
-header h1{font-size:16px;margin:0;letter-spacing:.3px;white-space:nowrap}
-header .ver{opacity:.75;font-size:12px}
-nav{display:flex;gap:2px;margin-left:12px;height:100%}
-nav button{background:none;border:0;border-bottom:3px solid transparent;color:inherit;padding:0 16px;opacity:.8;height:100%}
-nav button:hover{opacity:1;background:rgba(255,255,255,.08)}
-nav button.activa{opacity:1;border-bottom-color:#fff;font-weight:600}
-nav .badge{background:#fff;color:var(--alta);border-radius:10px;font-size:11px;font-weight:700;padding:1px 7px;margin-left:6px}
-nav .badge.cero{color:var(--ok)}
-header .espacio{flex:1}
-header .icono{background:none;border:1px solid rgba(255,255,255,.4);border-radius:6px;color:inherit;padding:4px 10px}
-header .icono:hover{background:rgba(255,255,255,.15)}
-main{flex:1;overflow:auto;position:relative}
-.vista{display:none;padding:18px 20px 24px;max-width:1500px;margin:0 auto}
+.ic{width:1.25em;height:1.25em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* ===== estructura ===== */
+.app{display:grid;grid-template-columns:96px minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100%;padding:14px 14px 14px 0;gap:0;overflow:hidden}
+.side{background:var(--negro);min-height:0;margin:0;display:flex;flex-direction:column;align-items:center;padding:18px 0;position:relative;z-index:5;color:#fff;width:80px;margin-left:14px;border-radius:30px}
+.side .logo{width:54px;height:54px;border-radius:50%;background:#fff;color:#000;display:grid;place-items:center;font-size:26px;font-weight:300;margin-bottom:26px}
+.side nav{display:flex;flex-direction:column;gap:6px;width:100%;flex:1}
+.side nav button{position:relative;background:none;border:0;color:#fff;width:100%;height:56px;display:grid;place-items:center;font-size:22px;opacity:.9}
+.side nav button:hover{opacity:1}
+.side nav button.activa{background:var(--bg);color:var(--texto);border-radius:30px 0 0 30px;width:calc(100% + 18px);margin-left:14px;margin-right:-18px;opacity:1;place-items:center start;padding-left:calc(50% - 4px)}
+.side nav button.activa::before,.side nav button.activa::after{content:"";position:absolute;right:18px;width:20px;height:20px;background:radial-gradient(circle at 0 0,var(--negro) 20px,var(--bg) 20.5px)}
+.side nav button.activa::before{top:-20px}
+.side nav button.activa::after{bottom:-20px;background:radial-gradient(circle at 0 100%,var(--negro) 20px,var(--bg) 20.5px)}
+.side nav button .punto{position:absolute;top:10px;left:calc(50% + 6px);min-width:17px;height:17px;border-radius:9px;background:var(--alta);color:#fff;font-size:10px;font-weight:700;display:grid;place-items:center;padding:0 4px}
+.side nav button .punto.cero{background:var(--ok)}
+.side .abajo{display:flex;flex-direction:column;gap:8px;width:100%}
+.side .abajo button{background:none;border:0;color:#fff;height:52px;font-size:22px;opacity:.9}
+.side .abajo button:hover{opacity:1}
+.contenido{display:flex;flex-direction:column;min-width:0;height:100%;padding-left:36px}
+.top{display:flex;align-items:center;gap:14px;padding:4px 6px 12px 0}
+.buscar{flex:1;max-width:540px;background:var(--card);border-radius:18px;display:flex;align-items:center;gap:10px;padding:0 16px;height:46px}
+.buscar input{flex:1;border:0;background:none;font:inherit;color:inherit;outline:none}
+.top .espacio{flex:1}
+.icono-top{position:relative;background:none;border:0;font-size:22px;padding:6px;border-radius:10px}
+.icono-top:hover{background:var(--card)}
+.icono-top .punto{position:absolute;top:0;right:-2px;min-width:16px;height:16px;border-radius:8px;background:var(--alta);color:#fff;font-size:10px;font-weight:700;display:none;place-items:center;padding:0 4px}
+.usuario{display:flex;align-items:center;gap:10px}
+.usuario .n{text-align:right;line-height:1.15}.usuario .n b{display:block;font-weight:600}.usuario .n small{color:var(--suave);font-size:11px}
+.avatar{width:42px;height:42px;border-radius:50%;background:var(--negro);color:#fff;display:grid;place-items:center;font-weight:600;font-size:14px;letter-spacing:.5px}
+main{flex:1;overflow:auto;position:relative;padding-right:6px;scrollbar-width:thin}
+.vista{display:none;padding:2px 4px 70px 0}
 .vista.activa{display:block}
-#vista-obs.activa{display:flex;flex-direction:column;height:100%;padding-bottom:12px}
-footer{flex:none;background:var(--panel);border-top:1px solid var(--borde);padding:8px 16px;display:flex;align-items:center;gap:12px;min-height:44px}
-#mensajes{flex:1;color:var(--acento);font-weight:600;white-space:pre-wrap;max-height:64px;overflow:auto}
-#acerca{color:var(--suave);font-size:12px}
-.spinner{width:16px;height:16px;border:3px solid var(--borde);border-top-color:var(--acento);border-radius:50%;animation:gira .8s linear infinite;display:none}
+#vista-obs.activa{display:flex;flex-direction:column;height:100%;padding-bottom:62px}
+.estado{position:fixed;left:50%;bottom:16px;transform:translateX(-30%);background:var(--negro);color:var(--negro-t);border-radius:22px;padding:8px 18px;display:flex;align-items:center;gap:10px;box-shadow:var(--sombra);max-width:min(720px,70vw);z-index:20;font-size:13px}
+.estado:has(#mensajes:empty){display:none}
+#mensajes{white-space:pre-wrap;max-height:60px;overflow:auto}
+.spinner{width:14px;height:14px;border:2.5px solid #fff5;border-top-color:#fff;border-radius:50%;animation:gira .8s linear infinite;display:none}
 body.ocupado .spinner{display:inline-block}
 @keyframes gira{to{transform:rotate(360deg)}}
-.tarjeta{background:var(--panel);border:1px solid var(--borde);border-radius:10px;padding:14px 16px;margin-bottom:14px}
-.tarjeta h2{margin:0 0 10px;font-size:13px;letter-spacing:.6px;text-transform:uppercase;color:var(--suave)}
-.rejilla{display:grid;gap:10px}
-.g2{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.g4{grid-template-columns:repeat(4,minmax(0,1fr))}.g5{grid-template-columns:repeat(5,minmax(0,1fr))}
-.btn{background:var(--panel);border:1px solid var(--borde);border-radius:8px;padding:9px 12px;text-align:left;display:flex;align-items:center;gap:8px;transition:.12s}
-.btn:hover:not(:disabled){background:var(--hover);border-color:var(--acento)}
-.btn:disabled{opacity:.45;cursor:not-allowed}
-.btn .pn{flex:1}.btn small{display:block;color:var(--suave);font-size:11px}
-.btn.cargando{border-color:var(--acento);background:var(--sel)}
-.btn.hecho::after{content:"✓";color:var(--ok);font-weight:700}
-.btn.primario{background:var(--prim);color:var(--prim-t);border-color:var(--prim)}
-.btn.primario:hover:not(:disabled){background:var(--acento)}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px}
-.kpi{background:var(--panel);border:1px solid var(--borde);border-radius:10px;padding:12px 14px}
-.kpi .v{font-size:24px;font-weight:700}.kpi .t{color:var(--suave);font-size:12px;text-transform:uppercase;letter-spacing:.5px}.kpi .s{color:var(--suave);font-size:12px}
-.barra{height:6px;background:var(--borde);border-radius:4px;overflow:hidden;margin-top:6px}.barra>i{display:block;height:100%;background:var(--acento)}
+.pop{position:fixed;left:104px;bottom:78px;background:var(--panel);border:1px solid var(--borde);border-radius:16px;box-shadow:var(--sombra);padding:8px;display:none;min-width:210px;z-index:40}
+.pop.visible{display:block}
+.pop button{display:flex;align-items:center;gap:10px;background:none;border:0;width:100%;padding:10px 12px;border-radius:10px;text-align:left}
+.pop button:hover{background:var(--card)}
+.pop .info{padding:8px 12px 4px;color:var(--suave);font-size:12px}
+
+/* ===== inicio ===== */
+.inicio{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:18px}
+.tarjeta{background:var(--card);border-radius:24px;padding:20px 22px;margin-bottom:18px}
+.tarjeta h2{margin:0 0 12px;font-size:14px;font-weight:600;letter-spacing:.2px}
+.hero{display:flex;gap:20px;align-items:center;justify-content:space-between;overflow:hidden;min-height:196px}
+.hero h1{margin:0 0 8px;font-size:26px;font-weight:600;line-height:1.2}
+.hero p{margin:0 0 18px;color:var(--suave);max-width:520px}
+.hero svg.ilustra{width:230px;height:170px;flex:none}
+.negro{background:var(--negro);color:var(--negro-t);border:0;border-radius:12px;padding:11px 20px;font-weight:500;display:inline-flex;align-items:center;gap:8px}
+.negro:hover{opacity:.88}
+.seccion-t{display:flex;align-items:center;justify-content:space-between;margin:6px 4px 10px;font-weight:600}
+.seccion-t a{color:var(--suave);font-weight:400;font-size:12px;cursor:pointer}
+.rejilla{display:grid;gap:14px;margin-bottom:18px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.accion{position:relative;background:var(--card);border:0;border-radius:22px;padding:16px 16px 14px;text-align:left;min-height:116px;display:flex;flex-direction:column;gap:6px;transition:.15s}
+.accion .ico{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-size:19px;background:var(--panel);margin-bottom:4px}
+.accion b{font-weight:500;font-size:14px;line-height:1.25}
+.accion small{color:var(--suave);font-size:11.5px;line-height:1.3}
+.accion:hover:not(:disabled){transform:translateY(-2px);box-shadow:var(--sombra)}
+.accion:disabled{opacity:.55;cursor:not-allowed}
+.accion.ultimo{background:var(--negro);color:var(--negro-t)}
+.accion.ultimo small{color:#c4c8d0}.accion.ultimo .ico{background:#ffffff22}
+.accion.cargando{outline:2px solid var(--acento)}
+.accion.hecho::after{content:"";position:absolute;top:14px;right:14px;width:18px;height:18px;border-radius:50%;background:var(--ok) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5 5 10-10'/%3E%3C/svg%3E") center/12px no-repeat}
+.analitica .cab{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.toggle{display:flex;background:var(--panel);border-radius:10px;padding:3px}
+.toggle button{border:0;background:none;padding:4px 12px;border-radius:8px;font-size:12px;color:var(--suave)}
+.toggle button.on{background:var(--negro);color:var(--negro-t)}
+.curva-wrap{position:relative}
+.tip{position:absolute;background:var(--texto);color:var(--bg);font-size:11px;padding:3px 8px;border-radius:6px;pointer-events:none;transform:translate(-50%,-135%);white-space:nowrap}
+.stat{display:flex;align-items:center;gap:14px;background:var(--panel);border-radius:20px;padding:16px;margin-bottom:14px;box-shadow:0 1px 0 var(--borde),var(--sombra);cursor:pointer;border:0;width:100%;text-align:left}
+.stat:hover{transform:translateY(-1px)}
+.stat .ico{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;font-size:21px;flex:none}
+.stat .t{font-size:12px;color:var(--suave)}.stat .v{font-size:23px;font-weight:600;line-height:1.1}.stat small{color:var(--suave);font-size:11px}
+.stat .flecha{margin-left:auto;color:var(--suave)}
+.lado{background:var(--card);border-radius:28px;padding:18px}
+.maquinas{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;margin-bottom:14px;scrollbar-width:thin}
+.maq{flex:none;width:98px;border-radius:20px;background:var(--negro);color:#fff;padding:12px 8px 10px;text-align:center}
+.maq .av{width:44px;height:44px;border-radius:50%;background:#ffffff26;display:grid;place-items:center;margin:0 auto 8px;font-weight:600;font-size:13px}
+.maq b{font-size:11.5px;font-weight:500;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.maq small{color:#c4c8d0;font-size:10.5px}
+.maq.inactiva{background:#6b7280}
+.promo{background:var(--panel);border-radius:24px;text-align:center;padding:24px 18px}
+.promo p{color:var(--suave);margin:8px 0 14px}.promo .ico{font-size:30px;color:var(--suave)}
+.promo button:disabled{opacity:.4;cursor:not-allowed}
+
+/* ===== común ===== */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:18px}
+.kpi{background:var(--card);border-radius:22px;padding:16px 18px}
+.kpi .t{color:var(--suave);font-size:12px}.kpi .v{font-size:26px;font-weight:600}.kpi .s{color:var(--suave);font-size:12px}
+.barra{height:6px;background:var(--borde);border-radius:4px;overflow:hidden;margin-top:8px}.barra>i{display:block;height:100%;background:var(--negro)}
 .fila-flex{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.chip{border:1px solid var(--borde);background:var(--panel);border-radius:16px;padding:3px 12px;font-size:12px;user-select:none}
-.chip:hover{background:var(--hover)}.chip.on{background:var(--prim);color:var(--prim-t);border-color:var(--prim)}
-.chip.alta.on{background:var(--alta);border-color:var(--alta)}.chip.media.on{background:var(--media);border-color:var(--media)}.chip.baja.on{background:var(--baja);border-color:var(--baja)}
-input[type=search],select{font:inherit;border:1px solid var(--borde);border-radius:8px;padding:6px 10px;background:var(--panel);color:var(--texto)}
-.prio{display:inline-block;min-width:54px;text-align:center;border-radius:4px;font-size:11px;font-weight:700;padding:2px 6px}
+.chip{border:0;background:var(--card);border-radius:16px;padding:5px 13px;font-size:12px;user-select:none;cursor:pointer}
+.chip:hover{background:var(--hover)}.chip.on{background:var(--negro);color:var(--negro-t)}
+.chip.alta.on{background:var(--alta)}.chip.media.on{background:var(--media)}.chip.baja.on{background:var(--baja)}
+input[type=search],select{font:inherit;border:0;border-radius:12px;padding:8px 12px;background:var(--card);color:var(--texto);outline:none}
+.btn{background:var(--card);border:0;border-radius:12px;padding:8px 14px;display:inline-flex;gap:8px;align-items:center}
+.btn:hover{background:var(--hover)}.btn:disabled{opacity:.45;cursor:not-allowed}.btn.primario{background:var(--negro);color:var(--negro-t)}
+.prio{display:inline-block;min-width:54px;text-align:center;border-radius:6px;font-size:11px;font-weight:700;padding:2px 6px}
 .prio.Alta{background:var(--alta-bg);color:var(--alta)}.prio.Media{background:var(--media-bg);color:var(--media)}.prio.Baja{background:var(--baja-bg);color:var(--baja)}
-.tag{display:inline-block;border-radius:4px;background:var(--baja-bg);color:var(--suave);font-size:11px;padding:1px 6px;margin-left:6px}
+.tag{display:inline-block;border-radius:6px;background:var(--baja-bg);color:var(--suave);font-size:11px;padding:1px 6px;margin-left:6px}
+.vacio{color:var(--suave);padding:30px;text-align:center}
+
 /* observaciones */
-.obs-layout{flex:1;display:flex;gap:12px;min-height:0;margin-top:10px}
-.obs-lista{flex:1;min-width:0;overflow:auto;background:var(--panel);border:1px solid var(--borde);border-radius:10px}
+.obs-layout{flex:1;display:flex;gap:14px;min-height:0;margin-top:12px}
+.obs-lista{flex:1;min-width:0;overflow:auto;background:var(--card);border-radius:22px;padding:6px 8px}
 table.t{border-collapse:collapse;width:100%}
-table.t th{position:sticky;top:0;background:var(--panel);border-bottom:2px solid var(--borde);text-align:left;padding:7px 8px;font-size:12px;color:var(--suave);cursor:pointer;white-space:nowrap;z-index:1}
-table.t td{padding:6px 8px;border-bottom:1px solid var(--borde);vertical-align:top}
+table.t th{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(--borde);text-align:left;padding:9px 8px;font-size:12px;font-weight:500;color:var(--suave);cursor:pointer;white-space:nowrap;z-index:1}
+table.t td{padding:8px;border-bottom:1px solid var(--borde);vertical-align:top}
 table.t tr.fila{cursor:pointer}table.t tr.fila:hover{background:var(--hover)}table.t tr.fila.sel{background:var(--sel)}
 table.t td.num,table.t th.num{text-align:right;font-variant-numeric:tabular-nums}
-table.t tr.res td{background:var(--media-bg);font-weight:600}
-.pagada{opacity:.62}
+.pagada{opacity:.6}
 .obs-layout.con-drawer .col-detalle{display:none}
 .detalle-obs{min-width:260px;max-width:520px}
-.drawer{width:min(760px,56%);background:var(--panel);border:1px solid var(--borde);border-radius:10px;display:none;flex-direction:column;box-shadow:var(--sombra);min-height:0}
+.drawer{width:min(760px,56%);background:var(--card);border-radius:24px;display:none;flex-direction:column;min-height:0}
 .drawer.abierto{display:flex}
-.drawer .cab{padding:12px 16px;border-bottom:1px solid var(--borde);display:flex;gap:10px;align-items:flex-start}
-.drawer .cab h3{margin:0;font-size:15px}.drawer .cab .sub{color:var(--suave);font-size:12px;margin-top:2px}
-.drawer .cuerpo{padding:12px 16px;overflow:auto;flex:1}
-.drawer .nav{display:flex;gap:6px}.drawer .nav button,.cerrar{background:var(--panel);border:1px solid var(--borde);border-radius:6px;padding:3px 10px}
-.drawer .nav button:hover,.cerrar:hover{background:var(--hover)}
-.aviso{border-left:4px solid var(--acento);background:var(--hover);padding:8px 12px;border-radius:4px;margin:0 0 10px;font-size:13px}
+.drawer .cab{padding:16px 20px 12px;display:flex;gap:10px;align-items:flex-start}
+.drawer .cab h3{margin:0;font-size:16px;font-weight:600}.drawer .cab .sub{color:var(--suave);font-size:12px;margin-top:2px}
+.drawer .cuerpo{padding:0 20px 18px;overflow:auto;flex:1}
+.drawer .nav{display:flex;gap:6px}.drawer .nav button{background:var(--panel);border:0;border-radius:10px;padding:5px 11px}
+.drawer .nav button:hover{background:var(--hover)}
+.aviso{border-radius:14px;background:var(--panel);padding:10px 14px;margin:0 0 10px;font-size:13px;border-left:4px solid var(--negro)}
 .aviso.pagada{border-color:var(--baja);background:var(--baja-bg)}
-.aviso b{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--suave)}
-.bloque{margin:14px 0}.bloque h4{margin:0 0 6px;font-size:13px}
-.bloque .nota{font-size:12px;color:var(--suave);margin-top:5px}
-table.c{border-collapse:collapse;width:100%}
-table.c th,table.c td{border:1px solid var(--borde);padding:5px 8px;text-align:left}
-table.c th{background:var(--hover);font-size:12px;color:var(--suave)}
+.aviso b{display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.6px;color:var(--suave);font-weight:600}
+.bloque{margin:16px 0}.bloque h4{margin:0 0 8px;font-size:13px;font-weight:600}
+.bloque .nota{font-size:12px;color:var(--suave);margin-top:6px}
+table.c{border-collapse:separate;border-spacing:0;width:100%;background:var(--panel);border-radius:14px;overflow:hidden}
+table.c th,table.c td{border-bottom:1px solid var(--borde);padding:7px 10px;text-align:left}
+table.c tr:last-child td,table.c tr:last-child th{border-bottom:0}
+table.c th{background:var(--panel);font-size:12px;color:var(--suave);font-weight:500}
 table.c td.num{text-align:right;font-variant-numeric:tabular-nums}
 table.c tr.dif td.dif{background:var(--dif-bg);color:var(--alta);font-weight:700}
 table.c tr.ok td.dif{background:var(--ok-bg);color:var(--ok);font-weight:700}
 table.c tr.res td{background:var(--media-bg);font-weight:600}
-.acciones{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
-.scroll-x{overflow:auto}
-/* gráficos */
-svg.graf{width:100%;height:auto;display:block}
+.acciones{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.scroll-x{overflow:auto;border-radius:14px}
+svg.graf{width:100%;height:auto;display:block;background:var(--panel);border-radius:14px}
 svg.graf text{fill:var(--suave);font-size:11px;font-family:inherit}
 svg.graf .eje{stroke:var(--borde)}svg.graf .ref{stroke:var(--alta);stroke-dasharray:5 4;stroke-width:1.4}
 svg.graf .ref-t{fill:var(--alta);font-weight:600}
-.leyenda{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--suave);margin:2px 0 4px}
-.leyenda i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
-/* mapa */
+.leyenda{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--suave);margin:2px 0 6px}
+.leyenda i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
 .mapa-wrap{overflow:auto;padding-bottom:4px}
 table.mapa{border-collapse:separate;border-spacing:2px;font-size:11px}
-table.mapa td.celda{width:15px;height:20px;border-radius:3px;position:relative;cursor:pointer;padding:0}
-table.mapa td.celda:hover{outline:2px solid var(--acento);z-index:2}
-table.mapa td.celda.sel{outline:2px solid var(--texto)}
-table.mapa td.nombre{padding:0 8px 0 0;white-space:nowrap;text-align:right;color:var(--texto);font-size:12px}
+table.mapa td.celda{width:15px;height:21px;border-radius:5px;position:relative;cursor:pointer;padding:0}
+table.mapa td.celda:hover{outline:2px solid var(--negro);z-index:2}
+table.mapa td.celda.sel{outline:2px solid var(--negro)}
+table.mapa td.nombre{padding:0 8px 0 0;white-space:nowrap;text-align:right;font-size:12px}
 table.mapa td.mes{color:var(--suave);height:14px;font-size:10px;white-space:nowrap}
 .celda.sinhoja{background:repeating-linear-gradient(45deg,var(--baja-bg),var(--baja-bg) 3px,var(--borde) 3px,var(--borde) 4px)}
 .celda .m{position:absolute;right:1px;top:1px;width:6px;height:6px;border-radius:50%}
 .celda .m.Alta{background:var(--alta)}.celda .m.Media{background:var(--media)}.celda .m.Baja{background:var(--baja)}
-.celda .u{position:absolute;left:1px;bottom:0;font-size:8px;color:#fff;text-shadow:0 0 2px #0008}
-.leyenda-mapa{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--suave);margin-top:8px;align-items:center}
-.leyenda-mapa .cuadro{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-3px;margin-right:4px}
-.vacio{color:var(--suave);padding:30px;text-align:center}
-/* modal */
-#capa{position:fixed;inset:0;background:rgba(10,18,30,.5);display:none;align-items:center;justify-content:center;z-index:50}
+.celda .u{position:absolute;left:2px;bottom:0;font-size:8px;color:#fff;text-shadow:0 0 2px #0008}
+.leyenda-mapa{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--suave);margin-top:10px;align-items:center}
+.leyenda-mapa .cuadro{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-3px;margin-right:4px}
+#capa{position:fixed;inset:0;background:rgba(10,14,24,.5);display:none;align-items:center;justify-content:center;z-index:50}
 #capa.visible{display:flex}
-.modal{background:var(--panel);border-radius:12px;box-shadow:var(--sombra);width:min(560px,92vw);max-height:80vh;display:flex;flex-direction:column;border-top:6px solid var(--acento)}
-.modal.warning{border-top-color:var(--media)}.modal.error{border-top-color:var(--alta)}.modal.info{border-top-color:var(--acento)}.modal.question{border-top-color:var(--ok)}
-.modal h3{margin:0;padding:14px 18px 6px;font-size:16px}
-.modal .txt{padding:4px 18px 14px;white-space:pre-wrap;overflow:auto;line-height:1.45}
-.modal .pie{padding:10px 18px 16px;display:flex;justify-content:flex-end;gap:8px}
-#toast{position:fixed;bottom:60px;left:50%;transform:translateX(-50%);background:var(--texto);color:var(--bg);padding:8px 16px;border-radius:8px;display:none;z-index:60;box-shadow:var(--sombra)}
-@media (max-width:1100px){.g5{grid-template-columns:repeat(3,minmax(0,1fr))}.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.drawer{width:68%}}
-@media (max-width:820px){.g3,.g2,.g5{grid-template-columns:1fr 1fr}.obs-layout{flex-direction:column}.drawer{width:100%}}
+.modal{background:var(--panel);border-radius:22px;box-shadow:var(--sombra);width:min(560px,92vw);max-height:80vh;display:flex;flex-direction:column;border-top:6px solid var(--acento);overflow:hidden}
+.modal.warning{border-top-color:var(--media)}.modal.error{border-top-color:var(--alta)}.modal.question{border-top-color:var(--ok)}
+.modal h3{margin:0;padding:16px 20px 6px;font-size:16px}
+.modal .txt{padding:4px 20px 14px;white-space:pre-wrap;overflow:auto;line-height:1.45}
+.modal .pie{padding:10px 20px 18px;display:flex;justify-content:flex-end;gap:8px}
+#toast{position:fixed;bottom:70px;left:50%;transform:translateX(-50%);background:var(--negro);color:var(--negro-t);padding:9px 18px;border-radius:14px;display:none;z-index:60;box-shadow:var(--sombra)}
+@media (max-width:1250px){.inicio{grid-template-columns:1fr}.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.hero svg.ilustra{display:none}}
+@media (max-width:900px){.app{grid-template-columns:78px 1fr}.usuario .n{display:none}.g3{grid-template-columns:1fr 1fr}.obs-layout{flex-direction:column}.drawer{width:100%}}
 </style>
 </head>
 <body>
-<header>
-  <h1>DRILLTRACKING <span class="ver" id="ver"></span></h1>
-  <nav id="nav">
-    <button data-vista="operacion" class="activa">Operación</button>
-    <button data-vista="panel">Panel visual</button>
-    <button data-vista="obs">Observaciones <span class="badge cero" id="badge-obs">0</span></button>
-  </nav>
-  <span class="espacio"></span>
-  <button class="icono" id="btn-tema" title="Cambiar tema claro/oscuro">Tema</button>
-  <button class="icono" id="btn-acerca" title="Acerca de">?</button>
-</header>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></symbol>
+<symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="2.2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2.2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2.2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2.2"/></symbol>
+<symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3.5"/><path d="M8 3v4M16 3v4M3 10h18"/></symbol>
+<symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="3.5" width="18" height="5" rx="1.8"/><path d="M5 8.5V19a2 2 0 002 2h10a2 2 0 002-2V8.5M10 13h4"/></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></symbol>
+<symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></symbol>
+<symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 01-3.4 0"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></symbol>
+<symbol id="i-sheet" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8zM14 3v5h5M9 13h6M9 17h6"/></symbol>
+<symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"/></symbol>
+<symbol id="i-mountain" viewBox="0 0 24 24"><path d="M3 20l6-11 4 6 3-4 5 9z"/></symbol>
+<symbol id="i-trend" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></symbol>
+<symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/></symbol>
+<symbol id="i-bars" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+<symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8zM14 3v5h5M9 13h6M9 17h4"/></symbol>
+<symbol id="i-docplus" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8zM14 3v5h5M12 12v6M9 15h6"/></symbol>
+<symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12"/></symbol>
+<symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></symbol>
+<symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
+<symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></symbol>
+<symbol id="i-tool" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 00-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 005.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></symbol>
+<symbol id="i-clip" viewBox="0 0 24 24"><path d="M9 4h6v3H9zM9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 14l2 2 4-4"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2zM12 10v5M12 18h.01"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1111 3a7 7 0 0010 10z"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+<symbol id="i-rig" viewBox="0 0 24 24"><path d="M12 2v5M8 7h8M10 7L6 22M14 7l4 15M8 15h8M7 19h10"/></symbol>
+<symbol id="i-open" viewBox="0 0 24 24"><path d="M14 4h6v6M10 14L20 4M18 14v5a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h5"/></symbol>
+</defs></svg>
 
-<main>
-  <!-- ============ OPERACIÓN ============ -->
-  <section class="vista activa" id="vista-operacion">
-    <div class="tarjeta"><h2>Inputs</h2>
-      <div class="rejilla g4">
-        <button class="btn" data-accion="Reportes"><span class="pn">Carpeta Reportes<small>1.º: lee los reportes de turno</small></span></button>
-        <button class="btn" data-accion="PlanPerf"><span class="pn">Plan Perforación (m)<small>Excel del plan (Curva S)</small></span></button>
-        <button class="btn" data-accion="CtrlProceso"><span class="pn">Control de Proceso<small>Excel de seguimiento DDH</small></span></button>
-        <button class="btn" data-accion="Topografia"><span class="pn">Carpeta Topo<small>Topografía / colares</small></span></button>
-      </div>
+<div class="app">
+  <aside class="side">
+    <div class="logo" title="DRILLTRACKING">&#9651;</div>
+    <nav id="nav">
+      <button data-vista="operacion" class="activa" title="Inicio"><svg class="ic"><use href="#i-home"/></svg></button>
+      <button data-vista="panel" title="Panel visual"><svg class="ic"><use href="#i-grid"/></svg></button>
+      <button data-vista="calendario" title="Calendario de reportes (máquina × día)"><svg class="ic"><use href="#i-calendar"/></svg></button>
+      <button data-vista="obs" title="Observaciones"><svg class="ic"><use href="#i-archive"/></svg><span class="punto cero" id="badge-obs">0</span></button>
+    </nav>
+    <div class="abajo">
+      <button id="btn-ajustes" title="Ajustes"><svg class="ic"><use href="#i-settings"/></svg></button>
+      <button id="btn-salir" title="Cerrar la aplicación"><svg class="ic"><use href="#i-logout"/></svg></button>
     </div>
-    <div class="tarjeta"><h2>Gráficos</h2>
-      <div class="rejilla g5">
-        <button class="btn" data-accion="CurvaS"><span class="pn">Curva S</span></button>
-        <button class="btn" data-accion="Plano"><span class="pn">Vista en Planta</span></button>
-        <button class="btn" data-accion="Dashboard"><span class="pn">Avance metros x Día</span></button>
-        <button class="btn" data-accion="Paradas"><span class="pn">Paradas / Eficiencia</span></button>
-        <button class="btn primario" data-accion="WordReport"><span class="pn">Reporte Semanal (Word)</span></button>
-      </div>
-    </div>
-    <div class="tarjeta"><h2>Planificación de perforación</h2>
-      <div class="rejilla g4">
-        <button class="btn" data-accion="CarpetaPlan"><span class="pn">Carpeta Plan (DXF)<small>SEM / PERFO / Progress / Vías</small></span></button>
-        <button class="btn" data-accion="GenerarPlan"><span class="pn">Generar Plan Perforación</span></button>
-        <button class="btn" data-accion="PlantillaPlan"><span class="pn">Plantilla Plan Manual</span></button>
-        <button class="btn" data-accion="CargarPlanManual"><span class="pn">Cargar Plan Manual</span></button>
-      </div>
-    </div>
-    <div class="rejilla g3">
-      <div class="tarjeta"><h2>Validación de desviación</h2>
-        <div class="rejilla g2">
-          <button class="btn" data-accion="Desviacion"><span class="pn">Archivo de Medición</span></button>
-          <button class="btn" data-accion="GrafDesv"><span class="pn">Gráficos de Desviación</span></button>
-        </div></div>
-      <div class="tarjeta"><h2>Almacén</h2>
-        <div class="rejilla g2">
-          <button class="btn" data-accion="FileAlmacen"><span class="pn">Archivo Almacén</span></button>
-          <button class="btn" data-accion="PlotAlmacenBtn"><span class="pn">Avance Almacén</span></button>
-        </div></div>
-      <div class="tarjeta"><h2>Revisión de labores</h2>
-        <div class="rejilla g2">
-          <button class="btn" data-accion="FileLab"><span class="pn">Archivo de Labores</span></button>
-          <button class="btn" data-accion="PlotLab"><span class="pn">Ploteo Labores</span></button>
-        </div></div>
-    </div>
-    <div class="tarjeta" id="guia"><h2>Cómo revisar los reportes</h2>
-      <div style="color:var(--suave)">1) Cargue <b>Carpeta Reportes</b> (y el Control de Proceso / Almacén si los tiene). 2) En <b>Panel visual</b> vea el mapa Máquina × Día: cada casilla es un día, el punto de color marca observaciones; haga clic para ver las hojas de ese día. 3) En <b>Observaciones</b> haga clic en cualquier fila para ver su comparación (hoja vs brocas, Reportes vs Almacén, Control vs Reportes…) con gráfico.</div>
-    </div>
-  </section>
+  </aside>
 
-  <!-- ============ PANEL VISUAL ============ -->
-  <section class="vista" id="vista-panel">
-    <div id="panel-contenido"><div class="vacio">Cargue la carpeta de reportes para ver el panel.</div></div>
-  </section>
+  <div class="contenido">
+    <div class="top">
+      <label class="buscar"><svg class="ic"><use href="#i-search"/></svg><input id="busca-global" placeholder="Buscar observaciones: sondaje, hoja, máquina…" autocomplete="off"></label>
+      <span class="espacio"></span>
+      <button class="icono-top" id="btn-campana" title="Observaciones de prioridad alta"><svg class="ic"><use href="#i-bell"/></svg><span class="punto" id="campana-n"></span></button>
+      <div class="usuario"><div class="n"><b>DRILLTRACKING</b><small id="ver">MREDP 2026</small></div><div class="avatar">FR</div></div>
+    </div>
 
-  <!-- ============ OBSERVACIONES ============ -->
-  <section class="vista" id="vista-obs">
-    <div class="fila-flex">
-      <strong style="font-size:15px">Observaciones de los reportes</strong>
-      <span id="obs-resumen" style="color:var(--suave)"></span>
-      <span style="flex:1"></span>
-      <button class="btn" id="btn-abrir-rev" style="padding:5px 12px">Abrir revision_*.xlsx</button>
-    </div>
-    <div class="fila-flex" style="margin-top:10px">
-      <span class="chip alta on" data-prio="Alta">Alta</span><span class="chip media on" data-prio="Media">Media</span><span class="chip baja on" data-prio="Baja">Baja</span>
-      <select id="f-tipo"><option value="">Todos los tipos</option></select>
-      <select id="f-maq"><option value="">Todas las máquinas</option></select>
-      <input type="search" id="f-txt" placeholder="Buscar sondaje, hoja, texto…" size="26">
-      <span class="chip" id="f-pagadas" title="Observaciones con fecha hasta el cierre de pagos: solo registro">Mostrar ya pagadas (<span id="n-pagadas">0</span>)</span>
-    </div>
-    <div class="fila-flex" id="chips-tipos" style="margin-top:8px"></div>
-    <div class="obs-layout" id="obs-layout">
-      <div class="obs-lista"><table class="t" id="tabla-obs"><thead><tr>
-        <th data-k="prioridad">Prioridad</th><th data-k="tipo">Tipo</th><th data-k="maquina">Máquina</th><th data-k="sondaje">Sondaje</th>
-        <th data-k="fecha">Fecha</th><th class="num" data-k="metros">Metros</th><th data-k="detalle" class="col-detalle">Detalle</th></tr></thead><tbody></tbody></table>
-        <div class="vacio" id="obs-vacio" style="display:none">Sin observaciones con estos filtros.</div></div>
-      <aside class="drawer" id="drawer">
-        <div class="cab"><div style="flex:1"><h3 id="d-titulo"></h3><div class="sub" id="d-sub"></div></div>
-          <div class="nav"><button id="d-prev" title="Anterior (↑)">↑</button><button id="d-sig" title="Siguiente (↓)">↓</button><button class="cerrar" id="d-cerrar" title="Cerrar (Esc)">✕</button></div></div>
-        <div class="cuerpo" id="d-cuerpo"></div>
-      </aside>
-    </div>
-  </section>
-</main>
+    <main>
+      <!-- ============ INICIO ============ -->
+      <section class="vista activa" id="vista-operacion">
+        <div class="inicio">
+          <div>
+            <div class="tarjeta hero">
+              <div>
+                <h1>Seguimiento MREDP 2026</h1>
+                <p id="hero-texto">Cargue la carpeta de reportes para comenzar. Luego revise el panel, el calendario y las observaciones.</p>
+                <button class="negro" id="hero-btn"><svg class="ic"><use href="#i-folder"/></svg><span id="hero-btn-t">Cargar reportes</span></button>
+              </div>
+              <svg class="ilustra" viewBox="0 0 230 170" aria-hidden="true">
+                <ellipse cx="120" cy="150" rx="100" ry="12" fill="#dfe4ea"/>
+                <path d="M30 150l50-60 28 34 24-20 60 46z" fill="#c9d2dc"/>
+                <g stroke="#1c2b5a" stroke-width="5" stroke-linecap="round"><path d="M122 30v100M96 54h52M104 54L84 140M140 54l22 86M96 96h52M90 124h64"/></g>
+                <rect x="104" y="20" width="36" height="16" rx="5" fill="#f39a1f"/>
+                <rect x="150" y="108" width="40" height="32" rx="6" fill="#f39a1f"/><rect x="156" y="114" width="14" height="10" rx="2" fill="#ffe6bd"/>
+                <circle cx="198" cy="142" r="5" fill="#1c2b5a"/><circle cx="154" cy="142" r="5" fill="#1c2b5a"/>
+                <path d="M40 150c-6-22 2-34 12-42-2 18 6 28 4 42z" fill="#7fb3c4"/><path d="M52 150c4-16 14-24 22-26-6 12-4 20-6 26z" fill="#a6cdd8"/>
+              </svg>
+            </div>
 
-<footer>
-  <span class="spinner" id="spinner"></span>
-  <div id="mensajes"></div>
-  <span id="acerca"></span>
-</footer>
+            <div class="seccion-t"><span>Entradas</span></div>
+            <div class="rejilla g4">
+              <button class="accion" data-accion="Reportes"><span class="ico" style="background:var(--p-naranja)"><svg class="ic"><use href="#i-folder"/></svg></span><b>Carpeta Reportes</b><small>1.º: lee los reportes de turno</small></button>
+              <button class="accion" data-accion="PlanPerf"><span class="ico" style="background:var(--p-lila)"><svg class="ic"><use href="#i-trend"/></svg></span><b>Plan Perforación (m)</b><small>Excel del plan (Curva S)</small></button>
+              <button class="accion" data-accion="CtrlProceso"><span class="ico" style="background:var(--p-verde)"><svg class="ic"><use href="#i-sheet"/></svg></span><b>Control de Proceso</b><small>Excel de seguimiento DDH</small></button>
+              <button class="accion" data-accion="Topografia"><span class="ico" style="background:var(--p-gris)"><svg class="ic"><use href="#i-mountain"/></svg></span><b>Carpeta Topo</b><small>Topografía / collares</small></button>
+            </div>
+
+            <div class="seccion-t"><span>Gráficos</span></div>
+            <div class="rejilla g4">
+              <button class="accion" data-accion="CurvaS"><span class="ico"><svg class="ic"><use href="#i-trend"/></svg></span><b>Curva S</b><small>Plan vs real acumulado</small></button>
+              <button class="accion" data-accion="Plano"><span class="ico"><svg class="ic"><use href="#i-map"/></svg></span><b>Vista en Planta</b><small>Plataformas y estados</small></button>
+              <button class="accion" data-accion="Dashboard"><span class="ico"><svg class="ic"><use href="#i-bars"/></svg></span><b>Avance metros x Día</b><small>Por máquina y mes</small></button>
+              <button class="accion" data-accion="Paradas"><span class="ico"><svg class="ic"><use href="#i-clock"/></svg></span><b>Paradas / Eficiencia</b><small>Horas y disponibilidad</small></button>
+            </div>
+
+            <div class="seccion-t"><span>Planificación de perforación</span></div>
+            <div class="rejilla g4">
+              <button class="accion" data-accion="CarpetaPlan"><span class="ico"><svg class="ic"><use href="#i-folder"/></svg></span><b>Carpeta Plan (DXF)</b><small>SEM / PERFO / Progress / Vías</small></button>
+              <button class="accion" data-accion="GenerarPlan"><span class="ico"><svg class="ic"><use href="#i-zap"/></svg></span><b>Generar Plan Perforación</b><small>Asignación automática</small></button>
+              <button class="accion" data-accion="PlantillaPlan"><span class="ico"><svg class="ic"><use href="#i-docplus"/></svg></span><b>Plantilla Plan Manual</b><small>Excel para editar</small></button>
+              <button class="accion" data-accion="CargarPlanManual"><span class="ico"><svg class="ic"><use href="#i-upload"/></svg></span><b>Cargar Plan Manual</b><small>Completa el resto solo</small></button>
+            </div>
+
+            <div class="seccion-t"><span>Validación y revisión</span></div>
+            <div class="rejilla g3">
+              <button class="accion" data-accion="Desviacion"><span class="ico"><svg class="ic"><use href="#i-target"/></svg></span><b>Archivo de Medición</b><small>Validación de desviación</small></button>
+              <button class="accion" data-accion="GrafDesv"><span class="ico"><svg class="ic"><use href="#i-target"/></svg></span><b>Gráficos de Desviación</b><small>Medición vs diseño</small></button>
+              <button class="accion" data-accion="FileAlmacen"><span class="ico"><svg class="ic"><use href="#i-box"/></svg></span><b>Archivo Almacén</b><small>GeoCore</small></button>
+              <button class="accion" data-accion="PlotAlmacenBtn"><span class="ico"><svg class="ic"><use href="#i-box"/></svg></span><b>Avance Almacén</b><small>Etapas de testigos</small></button>
+              <button class="accion" data-accion="FileLab"><span class="ico"><svg class="ic"><use href="#i-tool"/></svg></span><b>Archivo de Labores</b><small>Revisión de labores</small></button>
+              <button class="accion" data-accion="PlotLab"><span class="ico"><svg class="ic"><use href="#i-tool"/></svg></span><b>Ploteo Labores</b><small>Labores en planta</small></button>
+            </div>
+
+            <div class="tarjeta analitica">
+              <div class="cab"><h2 style="margin:0" id="anal-titulo">Analítica</h2>
+                <div class="toggle" id="anal-toggle"><button data-modo="semanal" class="on">Semanal</button><button data-modo="mensual">Mensual</button></div></div>
+              <div class="curva-wrap" id="curva"><div class="vacio">Cargue los reportes para ver la analítica.</div></div>
+            </div>
+          </div>
+
+          <div>
+            <div class="lado">
+              <button class="stat" data-ir="panel"><span class="ico" style="background:var(--p-naranja)"><svg class="ic"><use href="#i-rig"/></svg></span><span><div class="t">Metros perforados</div><div class="v" id="st-metros">—</div><small id="st-metros-s">sin datos</small></span><svg class="ic flecha"><use href="#i-chev"/></svg></button>
+              <button class="stat" data-ir="panel"><span class="ico" style="background:var(--p-lila)"><svg class="ic"><use href="#i-target"/></svg></span><span><div class="t">Taladros perforados</div><div class="v" id="st-tal">—</div><small id="st-tal-s">cargue el Control de Proceso</small></span><svg class="ic flecha"><use href="#i-chev"/></svg></button>
+              <button class="stat" data-ir="obs"><span class="ico" style="background:var(--p-rojo)"><svg class="ic"><use href="#i-clip"/></svg></span><span><div class="t">Observaciones vigentes</div><div class="v" id="st-obs">—</div><small id="st-obs-s">&nbsp;</small></span><svg class="ic flecha"><use href="#i-chev"/></svg></button>
+              <button class="stat" data-ir="calendario"><span class="ico" style="background:var(--p-gris)"><svg class="ic"><use href="#i-sheet"/></svg></span><span><div class="t">Reportes cargados</div><div class="v" id="st-hojas">—</div><small id="st-hojas-s">&nbsp;</small></span><svg class="ic flecha"><use href="#i-chev"/></svg></button>
+
+              <div class="seccion-t" style="margin-top:18px"><span>Máquinas</span><a data-ir="calendario">Ver todo</a></div>
+              <div class="maquinas" id="maquinas"><div class="vacio" style="padding:14px">—</div></div>
+
+              <div class="promo">
+                <div class="ico"><svg class="ic" style="width:1.4em;height:1.4em"><use href="#i-doc"/></svg></div>
+                <p>Genere el <b>Reporte Semanal</b> en Word con los gráficos y las observaciones.</p>
+                <button class="negro" data-accion="WordReport"><svg class="ic"><use href="#i-doc"/></svg>Reporte Semanal (Word)</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ PANEL ============ -->
+      <section class="vista" id="vista-panel"><div id="panel-contenido"><div class="vacio">Cargue la carpeta de reportes para ver el panel.</div></div></section>
+
+      <!-- ============ CALENDARIO ============ -->
+      <section class="vista" id="vista-calendario"><div id="mapa-contenido"><div class="vacio">Cargue la carpeta de reportes para ver el calendario.</div></div></section>
+
+      <!-- ============ OBSERVACIONES ============ -->
+      <section class="vista" id="vista-obs">
+        <div class="fila-flex">
+          <strong style="font-size:18px">Observaciones de los reportes</strong>
+          <span id="obs-resumen" style="color:var(--suave)"></span>
+          <span style="flex:1"></span>
+          <button class="btn" id="btn-abrir-rev"><svg class="ic"><use href="#i-open"/></svg>Abrir revision_*.xlsx</button>
+        </div>
+        <div class="fila-flex" style="margin-top:12px">
+          <span class="chip alta on" data-prio="Alta">Alta</span><span class="chip media on" data-prio="Media">Media</span><span class="chip baja on" data-prio="Baja">Baja</span>
+          <select id="f-tipo"><option value="">Todos los tipos</option></select>
+          <select id="f-maq"><option value="">Todas las máquinas</option></select>
+          <input type="search" id="f-txt" placeholder="Buscar sondaje, hoja, texto…" size="26">
+          <span class="chip" id="f-pagadas" title="Observaciones con fecha hasta el cierre de pagos: solo registro">Mostrar ya pagadas (<span id="n-pagadas">0</span>)</span>
+        </div>
+        <div class="fila-flex" id="chips-tipos" style="margin-top:10px"></div>
+        <div class="obs-layout" id="obs-layout">
+          <div class="obs-lista"><table class="t" id="tabla-obs"><thead><tr>
+            <th data-k="prioridad">Prioridad</th><th data-k="tipo">Tipo</th><th data-k="maquina">Máquina</th><th data-k="sondaje">Sondaje</th>
+            <th data-k="fecha">Fecha</th><th class="num" data-k="metros">Metros</th><th data-k="detalle" class="col-detalle">Detalle</th></tr></thead><tbody></tbody></table>
+            <div class="vacio" id="obs-vacio" style="display:none">Sin observaciones con estos filtros.</div></div>
+          <aside class="drawer" id="drawer">
+            <div class="cab"><div style="flex:1"><h3 id="d-titulo"></h3><div class="sub" id="d-sub"></div></div>
+              <div class="nav"><button id="d-prev" title="Anterior (↑)">↑</button><button id="d-sig" title="Siguiente (↓)">↓</button><button id="d-cerrar" title="Cerrar (Esc)">✕</button></div></div>
+            <div class="cuerpo" id="d-cuerpo"></div>
+          </aside>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div class="estado"><span class="spinner" id="spinner"></span><span id="mensajes"></span><span id="acerca"></span></div>
+<div class="pop" id="pop-ajustes">
+  <div class="info" id="ver-ajustes"></div>
+  <button id="btn-tema"><svg class="ic"><use href="#i-moon"/></svg><span id="tema-t">Tema oscuro</span></button>
+  <button id="btn-acerca"><svg class="ic"><use href="#i-info"/></svg>Acerca de</button>
+</div>
 <div id="capa"><div class="modal info" id="modal"><h3 id="m-titulo"></h3><div class="txt" id="m-texto"></div><div class="pie" id="m-botones"></div></div></div>
 <div id="toast"></div>
 
@@ -250,18 +393,19 @@ table.mapa td.mes{color:var(--suave);height:14px;font-size:10px;white-space:nowr
 const $ = (s, r=document) => r.querySelector(s), $$ = (s, r=document) => [...r.querySelectorAll(s)];
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = (v, d=2) => (v === null || v === undefined || v === "") ? "—" : (typeof v === "number" ? v.toLocaleString("es-PE", {minimumFractionDigits: 0, maximumFractionDigits: d}) : esc(v));
+const ic = n => `<svg class="ic"><use href="#i-${n}"/></svg>`;
 const api = () => (window.pywebview && window.pywebview.api) ? window.pywebview.api : null;
 function toast(txt){ const t = $("#toast"); t.textContent = txt; t.style.display = "block"; clearTimeout(toast._h); toast._h = setTimeout(() => t.style.display = "none", 3200); }
 
 const DT = {
   /* --- llamados desde Python --- */
   mensaje(id, tipo, titulo, texto, botones){ colaModal.push({id, tipo, titulo, texto, botones}); mostrarModal(); },
-  setEnabled(nombre, v){ const b = $(`[data-accion="${nombre}"]`); if (b) b.disabled = !v; },
-  setText(nombre, t){ if (nombre === "Mensajes") { $("#mensajes").textContent = t; $("#mensajes").title = t; } else if (nombre === "aboutlabel") $("#acerca").textContent = t; },
+  setEnabled(nombre, v){ $$(`[data-accion="${nombre}"]`).forEach(b => b.disabled = !v); },
+  setText(nombre, t){ if (nombre === "Mensajes") { $("#mensajes").textContent = t; $("#mensajes").title = t; } else if (nombre === "aboutlabel") $("#acerca").textContent = t ? " · " + t : ""; },
   setVisible(nombre, v){ if (nombre === "aboutlabel") $("#acerca").style.display = v ? "" : "none"; },
-  ocupado(nombre, v){ document.body.classList.toggle("ocupado", v); const b = $(`[data-accion="${nombre}"]`); if (b) b.classList.toggle("cargando", v); },
-  obsActualizadas(c){ estado.conteo = c; pintarBadge(); if (vistaActual === "obs") cargarObs(); else obsSucia = true; if (vistaActual === "panel") cargarPanel(); else panelSucio = true; },
-  estadoInicial(e){ aplicarEstado(e); cargarObs(); }
+  ocupado(nombre, v){ document.body.classList.toggle("ocupado", v); $$(`[data-accion="${nombre}"]`).forEach(b => b.classList.toggle("cargando", v)); },
+  obsActualizadas(c){ estado.conteo = c; pintarBadge(); if (vistaActual === "obs") cargarObs(); else obsSucia = true; cargarPanel(); },
+  estadoInicial(e){ aplicarEstado(e); cargarObs(); cargarPanel(); }
 };
 window.DT = DT;
 function aplicarEstado(e){
@@ -269,7 +413,7 @@ function aplicarEstado(e){
   for (const [n, v] of Object.entries(e.botones || {})) DT.setEnabled(n, v);
   if (e.mensaje !== undefined) DT.setText("Mensajes", e.mensaje);
   $("#acerca").style.display = e.about ? "" : "none";
-  if (e.version) $("#ver").textContent = "· " + e.version;
+  if (e.version){ $("#ver-ajustes").textContent = "Versión " + e.version; }
 }
 
 /* ===== modales (QMessageBox) ===== */
@@ -282,30 +426,35 @@ function mostrarModal(){
   const pie = $("#m-botones"); pie.innerHTML = "";
   const defs = {ok: ["Aceptar", 1], yes: ["Sí", 2], no: ["No", 4]};
   modalActivo.botones.forEach((b, i) => {
-    const el = document.createElement("button"); el.className = "btn" + (i === 0 ? " primario" : ""); el.textContent = defs[b][0];
+    const el = document.createElement("button"); el.className = "negro"; el.style.opacity = i === 0 ? 1 : .7; el.textContent = defs[b][0];
     el.onclick = () => cerrarModal(defs[b][1]); pie.appendChild(el);
   });
   $("#capa").classList.add("visible"); pie.firstChild && pie.firstChild.focus();
 }
 function cerrarModal(valor){
   const m = modalActivo; modalActivo = null; $("#capa").classList.remove("visible");
-  if (m && api()) api().responder(m.id, valor);
+  if (m && m.local) m.local(valor); else if (m && api()) api().responder(m.id, valor);
   mostrarModal();
+}
+function confirmarLocal(titulo, texto, alAceptar){
+  colaModal.push({id: "local", tipo: "question", titulo, texto, botones: ["yes", "no"], local: v => { if (v === 2) alAceptar(); }}); mostrarModal();
 }
 
 /* ===== navegación ===== */
-let vistaActual = "operacion", obsSucia = false, panelSucio = false;
+let vistaActual = "operacion", obsSucia = false;
 function irA(v){
   vistaActual = v;
   $$("#nav button").forEach(b => b.classList.toggle("activa", b.dataset.vista === v));
   $$(".vista").forEach(s => s.classList.toggle("activa", s.id === "vista-" + v));
   if (v === "obs" && (obsSucia || !datosObs)) cargarObs();
-  if (v === "panel" && (panelSucio || !datosPanel)) cargarPanel();
+  if ((v === "panel" || v === "calendario") && !datosPanel) cargarPanel();
 }
-$("#nav").addEventListener("click", e => { const b = e.target.closest("button"); if (b) irA(b.dataset.vista); });
+$("#nav").addEventListener("click", e => { const b = e.target.closest("button[data-vista]"); if (b) irA(b.dataset.vista); });
+document.addEventListener("click", e => { const x = e.target.closest("[data-ir]"); if (x) irA(x.dataset.ir); });
 function pintarBadge(){
   const c = estado.conteo || {total: 0}; const b = $("#badge-obs"); b.textContent = c.total; b.classList.toggle("cero", !c.total);
   b.title = `${c.alta || 0} alta · ${c.media || 0} media · ${c.baja || 0} baja`;
+  const n = $("#campana-n"); n.textContent = c.alta || ""; n.style.display = c.alta ? "grid" : "none";
 }
 const estado = {conteo: null};
 
@@ -313,14 +462,27 @@ const estado = {conteo: null};
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-accion]"); if (!b || b.disabled) return;
   if (!api()) return toast("La interfaz no está conectada con la aplicación.");
-  const r = await api().ejecutar(b.dataset.accion);
+  const nombre = b.dataset.accion;
+  const r = await api().ejecutar(nombre);
   if (r && r.ocupado) toast("Hay otra operación en curso; espere a que termine.");
-  b.classList.toggle("hecho", !!(r && r.ok));
-  const e2 = await api().estado(); aplicarEstado(e2);
+  $$(".accion.ultimo").forEach(x => x.classList.remove("ultimo"));
+  $$(`.accion[data-accion="${nombre}"]`).forEach(x => { x.classList.add("ultimo"); x.classList.toggle("hecho", !!(r && r.ok)); });
+  aplicarEstado(await api().estado());
 });
-$("#btn-acerca").onclick = async () => { if (api()) { const v = await api().acerca_de(); $("#acerca").style.display = v ? "" : "none"; } };
-$("#btn-tema").onclick = () => { const r = document.documentElement; const o = r.dataset.tema === "oscuro" || (!r.dataset.tema && matchMedia("(prefers-color-scheme: dark)").matches); r.dataset.tema = o ? "claro" : "oscuro"; try { localStorage.setItem("dt-tema", r.dataset.tema); } catch(e){} };
+$("#hero-btn").onclick = () => { if (estado.conteo && estado.conteo.total) irA("obs"); else if (datosPanel && !datosPanel.vacio) irA("panel"); else $('[data-accion="Reportes"]').click(); };
+
+/* ===== barra superior y ajustes ===== */
+$("#busca-global").addEventListener("keydown", e => { if (e.key !== "Enter") return; filtro.txt = e.target.value; $("#f-txt").value = filtro.txt; irA("obs"); if (datosObs) pintarObs(); else cargarObs(); });
+$("#btn-campana").onclick = () => { irA("obs"); filtro.prio = new Set(["Alta"]); $$(".chip[data-prio]").forEach(c => c.classList.toggle("on", c.dataset.prio === "Alta")); (datosObs ? Promise.resolve() : cargarObs()).then(pintarObs); };
+$("#btn-ajustes").onclick = e => { e.stopPropagation(); $("#pop-ajustes").classList.toggle("visible"); };
+document.addEventListener("click", e => { if (!e.target.closest("#pop-ajustes,#btn-ajustes")) $("#pop-ajustes").classList.remove("visible"); });
+$("#btn-acerca").onclick = async () => { $("#pop-ajustes").classList.remove("visible"); if (api()) { const v = await api().acerca_de(); $("#acerca").style.display = v ? "" : "none"; } };
+function pintarTema(){ const r = document.documentElement; const o = r.dataset.tema === "oscuro" || (!r.dataset.tema && matchMedia("(prefers-color-scheme: dark)").matches);
+  $("#tema-t").textContent = o ? "Tema claro" : "Tema oscuro"; $("#btn-tema use").setAttribute("href", o ? "#i-sun" : "#i-moon"); }
+$("#btn-tema").onclick = () => { const r = document.documentElement; const o = r.dataset.tema === "oscuro" || (!r.dataset.tema && matchMedia("(prefers-color-scheme: dark)").matches); r.dataset.tema = o ? "claro" : "oscuro"; try { localStorage.setItem("dt-tema", r.dataset.tema); } catch(e){} pintarTema(); if (datosPanel) pintarAnalitica(); };
 try { const t = localStorage.getItem("dt-tema"); if (t) document.documentElement.dataset.tema = t; } catch(e){}
+pintarTema();
+$("#btn-salir").onclick = () => confirmarLocal("Cerrar la aplicación", "¿Desea cerrar DRILLTRACKING?", () => { if (api()) api().salir(); });
 
 /* ===== gráficos SVG (sin librerías) ===== */
 function escala(max, n=5){
@@ -356,7 +518,7 @@ function grafico(b, ancho=700, alto=270){
     const gh = ih / n, bh = Math.min(18, gh * 0.7);
     for (let i = 0; i < n; i++){
       const y = mT + gh * i + (gh - bh) / 2, v = series[0].valores[i] || 0, w_ = iw * v / esc_.max;
-      s += `<rect x="${mL}" y="${y}" width="${Math.max(0, w_)}" height="${bh}" rx="2" fill="${series[0].color}"><title>${esc(etq[i])}: ${fmt(v)} ${esc(b.unidad)}</title></rect>`;
+      s += `<rect x="${mL}" y="${y}" width="${Math.max(0, w_)}" height="${bh}" rx="4" fill="${series[0].color}"><title>${esc(etq[i])}: ${fmt(v)} ${esc(b.unidad)}</title></rect>`;
       s += `<text x="${mL - 6}" y="${y + bh / 2 + 4}" text-anchor="end">${esc(String(etq[i]).slice(0, 34))}</text><text x="${mL + w_ + 4}" y="${y + bh / 2 + 4}">${fmt(v, 1)}</text>`;
     }
   } else if (b.kind === "lineas"){
@@ -374,7 +536,7 @@ function grafico(b, ancho=700, alto=270){
         const v = x.valores[i] || 0, h = ih * v / esc_.max;
         const bx = apilada ? mL + gw * i + (gw - bw) / 2 : mL + gw * i + (gw - bw * k) / 2 + bw * j;
         const by = apilada ? mT + ih - ih * (acum + v) / esc_.max : mT + ih - h;
-        if (v > 0) s += `<rect x="${bx}" y="${by}" width="${Math.max(1, bw - (apilada ? 0 : 1))}" height="${h}" fill="${x.color}" rx="1"><title>${esc(etq[i])} · ${esc(x.nombre)}: ${fmt(v)} ${esc(b.unidad)}</title></rect>`;
+        if (v > 0) s += `<rect x="${bx}" y="${by}" width="${Math.max(1, bw - (apilada ? 0 : 1))}" height="${h}" fill="${x.color}" rx="2"><title>${esc(etq[i])} · ${esc(x.nombre)}: ${fmt(v)} ${esc(b.unidad)}</title></rect>`;
         if (!apilada && n <= 14 && v > 0) s += `<text x="${bx + bw / 2}" y="${by - 3}" text-anchor="middle">${fmt(v, 1)}</text>`;
         acum += v;
       });
@@ -389,6 +551,44 @@ function grafico(b, ancho=700, alto=270){
   const leyenda = (k > 1 || apilada) ? `<div class="leyenda">${series.map(x => `<span><i style="background:${x.color}"></i>${esc(x.nombre)}</span>`).join("")}</div>` : "";
   return leyenda + s;
 }
+
+/* curva suave con marcador (estilo "Analítica") */
+function curva(el, etiquetas, valores, unidad){
+  const n = valores.length; if (!n){ el.innerHTML = "<div class='vacio'>Sin datos</div>"; return; }
+  const W = 820, H = 250, mL = 46, mR = 18, mT = 22, mB = 30, iw = W - mL - mR, ih = H - mT - mB;
+  const esc_ = escala(Math.max(...valores, 1) * 1.08, 4);
+  const X = i => mL + (n === 1 ? iw / 2 : iw * i / (n - 1)), Y = v => mT + ih - ih * v / esc_.max;
+  const pts = valores.map((v, i) => [X(i), Y(v)]);
+  let d = `M${pts[0][0]},${pts[0][1]}`;
+  for (let i = 0; i < n - 1; i++){
+    const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(n - 1, i + 2)], t = 0.18;
+    d += ` C${p1[0] + (p2[0] - p0[0]) * t},${p1[1] + (p2[1] - p0[1]) * t} ${p2[0] - (p3[0] - p1[0]) * t},${p2[1] - (p3[1] - p1[1]) * t} ${p2[0]},${p2[1]}`;
+  }
+  const area = `${d} L${pts[n - 1][0]},${mT + ih} L${pts[0][0]},${mT + ih} Z`;
+  let s = `<svg class="graf" style="background:none" viewBox="0 0 ${W} ${H}"><defs><linearGradient id="gr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--linea)" stop-opacity=".16"/><stop offset="1" stop-color="var(--linea)" stop-opacity="0"/></linearGradient></defs>`;
+  const ticks = Math.round(esc_.max / esc_.paso);
+  for (let t = 0; t <= ticks; t++){ const v = t * esc_.paso, y = Y(v); s += `<line class="eje" x1="${mL}" x2="${W - mR}" y1="${y}" y2="${y}" opacity=".5"/><text x="${mL - 8}" y="${y + 4}" text-anchor="end">${fmt(v, 0)}</text>`; }
+  const cada = Math.max(1, Math.ceil(n / 12));
+  etiquetas.forEach((e, i) => { if (i % cada === 0 || i === n - 1) s += `<text x="${X(i)}" y="${H - 8}" text-anchor="middle">${esc(e)}</text>`; });
+  s += `<path d="${area}" fill="url(#gr)"/><path d="${d}" fill="none" stroke="var(--linea)" stroke-width="2.4" stroke-linecap="round"/>`;
+  pts.forEach((p, i) => s += `<circle cx="${p[0]}" cy="${p[1]}" r="3" fill="var(--bg)" stroke="var(--linea)" stroke-width="2" data-i="${i}"/>`);
+  s += `<circle id="cv-m" r="5.5" fill="var(--texto)" stroke="var(--bg)" stroke-width="2"/></svg><div class="tip" id="cv-tip"></div>`;
+  el.innerHTML = s;
+  const svg = $("svg", el), marca = $("#cv-m", el), tip = $("#cv-tip", el);
+  const mostrar = i => { marca.setAttribute("cx", pts[i][0]); marca.setAttribute("cy", pts[i][1]);
+    const r = svg.getBoundingClientRect(); tip.style.left = (pts[i][0] / W * r.width) + "px"; tip.style.top = (pts[i][1] / H * r.height) + "px";
+    tip.textContent = `${etiquetas[i]} · ${fmt(valores[i], 1)} ${unidad}`; };
+  svg.addEventListener("mousemove", ev => { const r = svg.getBoundingClientRect(), x = (ev.clientX - r.left) / r.width * W; let mejor = 0; pts.forEach((p, i) => { if (Math.abs(p[0] - x) < Math.abs(pts[mejor][0] - x)) mejor = i; }); mostrar(mejor); });
+  mostrar(n - 1);
+}
+let modoAnal = "semanal";
+function pintarAnalitica(){
+  const el = $("#curva"); if (!datosPanel || datosPanel.vacio || !datosPanel.analitica) return;
+  const a = datosPanel.analitica[modoAnal]; $("#anal-titulo").textContent = a.titulo;
+  $$("#anal-toggle button").forEach(b => b.classList.toggle("on", b.dataset.modo === modoAnal));
+  curva(el, a.etiquetas, a.valores, "m");
+}
+$("#anal-toggle").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; modoAnal = b.dataset.modo; pintarAnalitica(); });
 
 /* ===== bloques de comparación ===== */
 function tablaHTML(cols, filas, resaltar=[]){
@@ -408,7 +608,7 @@ function bloqueHTML(b){
 }
 
 /* ===== observaciones ===== */
-let datosObs = null, filtrados = [], idActual = null, soloPagadas = false;
+let datosObs = null, filtrados = [], idActual = null;
 const filtro = {prio: new Set(["Alta", "Media", "Baja"]), tipo: "", maq: "", txt: "", pagadas: false, orden: null, dir: 1};
 async function cargarObs(){
   if (!api()) return;
@@ -419,7 +619,7 @@ async function cargarObs(){
   $("#n-pagadas").textContent = datosObs.conteo.pagadas;
   const c = datosObs.conteo;
   $("#obs-resumen").textContent = datosObs.filas.length ? `${c.total} vigentes (${c.alta} alta · ${c.media} media · ${c.baja} baja) · corte ${datosObs.corte}` : "Aún no hay observaciones: cargue la carpeta de reportes.";
-  pintarObs();
+  pintarObs(); pintarInicio();
 }
 function pintarChipsTipos(base){
   const cuenta = {}; base.forEach(f => cuenta[f.tipo] = (cuenta[f.tipo] || 0) + 1);
@@ -467,7 +667,7 @@ async function abrirComparacion(id){
   let h = `<div class="aviso"><b>Qué se encontró</b>${esc(d.detalle)}</div><div class="aviso"><b>Qué detecta</b>${esc(d.que_detecta)}</div><div class="aviso"><b>Cómo corregirlo</b>${esc(d.que_revisar)}</div>`;
   if (d.pagada) h += `<div class="aviso pagada"><b>Ya pagada</b>Fecha hasta el cierre de pagos: no se puede cambiar, solo queda registrada.</div>`;
   h += d.bloques.map(bloqueHTML).join("");
-  if (d.acciones && d.acciones.length) h += `<div class="acciones">${d.acciones.map(a => `<button class="btn" data-accion="${esc(a.boton)}">Abrir: ${esc(a.texto)}</button>`).join("")}</div>`;
+  if (d.acciones && d.acciones.length) h += `<div class="acciones">${d.acciones.map(a => `<button class="negro" data-accion="${esc(a.boton)}">${ic("open")}Abrir: ${esc(a.texto)}</button>`).join("")}</div>`;
   $("#d-cuerpo").innerHTML = h; $("#d-cuerpo").scrollTop = 0;
 }
 function moverSeleccion(delta){
@@ -480,15 +680,38 @@ document.addEventListener("keydown", e => {
   if (vistaActual !== "obs") return;
   if (e.key === "Escape") { $("#d-cerrar").click(); return; }
   if (e.target.matches("input,select")) return;
-  if (e.key === "ArrowDown") { e.preventDefault(); moverSeleccion(1); } else if (e.key === "ArrowUp") { e.preventDefault(); moverSeleccion(-1); } 
+  if (e.key === "ArrowDown") { e.preventDefault(); moverSeleccion(1); } else if (e.key === "ArrowUp") { e.preventDefault(); moverSeleccion(-1); }
 });
 
-/* ===== panel visual ===== */
+/* ===== panel, calendario e inicio ===== */
 let datosPanel = null, celdaSel = null;
+const PALETA = ["#1c2b5a", "#e0803a", "#3a9a5b", "#b5483f", "#7e5bb0", "#4aa3b5", "#a08a2c", "#c25c8e", "#5b6b7a", "#8fbf3f"];
+function pintarInicio(){
+  const d = datosPanel, o = (estado.conteo || {});
+  const txt = $("#hero-texto"), btn = $("#hero-btn-t");
+  if (!d || d.vacio){
+    txt.textContent = "Cargue la carpeta de reportes para comenzar. Luego revise el panel, el calendario y las observaciones."; btn.textContent = "Cargar reportes"; return;
+  }
+  const k = d.kpis;
+  txt.textContent = `Corte al ${d.corte}: ${fmt(k.metros, 1)} m perforados (${fmt(k.pct_meta, 1)}% de la meta de ${fmt(k.meta, 0)} m). ` +
+    (o.total ? `Hay ${o.total} observaciones vigentes por revisar (${o.alta} de prioridad alta).` : "No hay observaciones vigentes.");
+  btn.textContent = o.total ? "Ver observaciones" : "Ver panel";
+  $("#st-metros").textContent = fmt(k.metros, 1) + " m"; $("#st-metros-s").textContent = `${fmt(k.pct_meta, 1)}% de ${fmt(k.meta, 0)} m`;
+  $("#st-tal").textContent = k.taladros_planeados ? `${k.taladros_perforados} de ${k.taladros_planeados}` : "—"; $("#st-tal-s").textContent = k.taladros_planeados ? "Según Control de Proceso" : "cargue el Control de Proceso";
+  $("#st-obs").textContent = o.total ?? 0; $("#st-obs-s").textContent = `${o.alta || 0} alta · ${o.media || 0} media · ${o.baja || 0} baja`;
+  $("#st-hojas").textContent = fmt(k.hojas, 0); $("#st-hojas-s").textContent = `${k.maquinas} máquinas`;
+}
+function pintarMaquinas(d){
+  const cont = $("#maquinas");
+  if (!d || d.vacio || !d.maquinas_resumen){ cont.innerHTML = "<div class='vacio' style='padding:14px'>—</div>"; return; }
+  cont.innerHTML = d.maquinas_resumen.map(m => `<div class="maq ${m.desfase > 3 ? "inactiva" : ""}" title="${esc(m.nombre)} · último reporte ${esc(m.ultimo)}"><div class="av">${esc(m.iniciales)}</div><b>${esc(m.nombre)}</b><small>${fmt(m.metros_7d, 0)} m · 7 d</small></div>`).join("");
+}
 async function cargarPanel(){
-  if (!api()) return; const d = await api().panel_datos(75); datosPanel = d; panelSucio = false;
-  const cont = $("#panel-contenido");
-  if (!d || d.vacio){ cont.innerHTML = `<div class="vacio">${d && d.error ? esc(d.error) : "Cargue la carpeta de reportes para ver el panel."}</div>`; return; }
+  if (!api()) return; const d = await api().panel_datos(75); datosPanel = d;
+  const vacio = !d || d.vacio;
+  pintarInicio(); pintarMaquinas(d); pintarAnalitica();
+  const pc = $("#panel-contenido"), mc = $("#mapa-contenido");
+  if (vacio){ const m = `<div class="vacio">${d && d.error ? esc(d.error) : "Cargue la carpeta de reportes para ver esta vista."}</div>`; pc.innerHTML = m; mc.innerHTML = m; return; }
   const k = d.kpis, o = k.obs || {};
   const tarjeta = (t, v, s, barra) => `<div class="kpi"><div class="t">${t}</div><div class="v">${v}</div><div class="s">${s || ""}</div>${barra !== undefined ? `<div class="barra"><i style="width:${Math.min(100, barra)}%"></i></div>` : ""}</div>`;
   let h = `<div class="kpis">` +
@@ -497,16 +720,15 @@ async function cargarPanel(){
     tarjeta("Observaciones vigentes", `<span style="color:${o.total ? "var(--alta)" : "var(--ok)"}">${o.total || 0}</span>`, `${o.alta || 0} alta · ${o.media || 0} media · ${o.baja || 0} baja`) +
     tarjeta("Reportes cargados", fmt(k.hojas, 0), `${k.maquinas} máquinas · corte ${d.corte}`) + `</div>`;
   h += `<div class="tarjeta"><h2>Metros por día y máquina (últimos ${d.dias.length} días)</h2>${grafico({kind: "apiladas", etiquetas: d.diario.etiquetas, series: d.diario.series.map((s, i) => ({...s, color: PALETA[i % PALETA.length]})), refs: [], unidad: "m"}, 1000, 260)}</div>`;
-  h += `<div class="tarjeta"><h2>Mapa de reportes: máquina × día</h2><div class="mapa-wrap">${mapaHTML(d)}</div>
-    <div class="leyenda-mapa"><span><i class="cuadro" style="background:var(--acento);opacity:.25"></i>pocos m</span><span><i class="cuadro" style="background:var(--acento)"></i>muchos m</span>
+  if (d.tipos_obs.length) h += `<div class="tarjeta"><h2>Observaciones vigentes por tipo</h2>${grafico({kind: "barras_h", etiquetas: d.tipos_obs.map(t => t.tipo), series: [{nombre: "Cantidad", valores: d.tipos_obs.map(t => t.cantidad), color: "#c0392b"}], refs: [], unidad: ""})}</div>`;
+  pc.innerHTML = h;
+  mc.innerHTML = `<div class="tarjeta"><h2>Calendario de reportes: máquina × día</h2><div class="mapa-wrap">${mapaHTML(d)}</div>
+    <div class="leyenda-mapa"><span><i class="cuadro" style="background:var(--negro);opacity:.25"></i>pocos m</span><span><i class="cuadro" style="background:var(--negro)"></i>muchos m</span>
     <span><i class="cuadro celda sinhoja"></i>sin hojas</span><span><i class="cuadro" style="background:var(--alta);border-radius:50%;width:9px;height:9px"></i>obs. alta</span><span><i class="cuadro" style="background:var(--media);border-radius:50%;width:9px;height:9px"></i>media</span>
     <span>Número en la casilla = hojas del día (normal: 2). Clic en una casilla para ver sus hojas y observaciones.</span></div>
-    <div id="panel-dia" style="margin-top:14px"></div></div>`;
-  if (d.tipos_obs.length) h += `<div class="tarjeta"><h2>Observaciones vigentes por tipo</h2>${grafico({kind: "barras_h", etiquetas: d.tipos_obs.map(t => t.tipo), series: [{nombre: "Cantidad", valores: d.tipos_obs.map(t => t.cantidad), color: "#c0392b"}], refs: [], unidad: ""})}</div>`;
-  cont.innerHTML = h;
+    <div id="panel-dia" style="margin-top:16px"></div></div>`;
   if (celdaSel) mostrarDia(celdaSel.maquina, celdaSel.fecha);
 }
-const PALETA = ["#2f6fb0", "#e0803a", "#3a9a5b", "#b5483f", "#7e5bb0", "#4aa3b5", "#a08a2c", "#c25c8e", "#5b6b7a", "#8fbf3f"];
 function mapaHTML(d){
   const todos = d.metros.flat().filter(v => typeof v === "number" && v > 0).sort((a, b) => a - b), p95 = todos.length ? todos[Math.floor(todos.length * 0.95)] : 1;
   let s = `<table class="mapa"><tr><td></td>`;
@@ -517,7 +739,7 @@ function mapaHTML(d){
     d.dias.forEach((f, j) => {
       const v = d.metros[i][j], nh = d.hojas[i][j], no = d.obs[i][j], pr = d.prio[i][j];
       let est = ""; let cls = "celda";
-      if (!nh) cls += " sinhoja"; else { const a = 0.18 + 0.82 * Math.min(1, (v || 0) / p95); est = `background:color-mix(in srgb, var(--acento) ${Math.round(a * 100)}%, var(--panel))`; }
+      if (!nh) cls += " sinhoja"; else { const a = 0.16 + 0.84 * Math.min(1, (v || 0) / p95); est = `background:color-mix(in srgb, var(--negro) ${Math.round(a * 100)}%, var(--card))`; }
       const tip = `${m} · ${f}\n${nh} hoja(s) · ${v === null || v === undefined ? "—" : fmt(v)} m${no ? `\n${no} observación(es)` : ""}`;
       s += `<td class="${cls}${celdaSel && celdaSel.maquina === m && celdaSel.fecha === f ? " sel" : ""}" style="${est}" data-m="${esc(m)}" data-f="${f}" title="${esc(tip)}">${no ? `<span class="m ${pr}"></span>` : ""}${nh && nh !== 2 ? `<span class="u">${nh}</span>` : ""}</td>`;
     });
@@ -525,28 +747,30 @@ function mapaHTML(d){
   });
   return s + "</table>";
 }
-$("#panel-contenido").addEventListener("click", e => {
-  const c = e.target.closest("td.celda"); if (!c) return;
-  celdaSel = {maquina: c.dataset.m, fecha: c.dataset.f}; $$("#panel-contenido td.celda.sel").forEach(x => x.classList.remove("sel")); c.classList.add("sel"); mostrarDia(c.dataset.m, c.dataset.f);
-});
+function enlazarPanel(cont){
+  cont.addEventListener("click", e => {
+    const c = e.target.closest("td.celda");
+    if (c){ celdaSel = {maquina: c.dataset.m, fecha: c.dataset.f}; $$("td.celda.sel", cont).forEach(x => x.classList.remove("sel")); c.classList.add("sel"); mostrarDia(c.dataset.m, c.dataset.f); return; }
+    const o = e.target.closest("[data-obs]");
+    if (o){ irA("obs"); (datosObs ? Promise.resolve() : cargarObs()).then(() => { const id = +o.dataset.obs; const f = datosObs.filas.find(x => x.id === id); if (f && f.pagada && !filtro.pagadas){ filtro.pagadas = true; pintarObs(); } abrirComparacion(id); }); return; }
+    const t = e.target.closest("[data-tipo]"); if (t){ irA("obs"); filtro.tipo = t.dataset.tipo; pintarObs(); }
+  });
+}
+enlazarPanel($("#panel-contenido")); enlazarPanel($("#mapa-contenido"));
 async function mostrarDia(maquina, fecha){
   const cont = $("#panel-dia"); if (!cont || !api()) return;
   const d = await api().panel_dia(maquina, fecha); if (d.error){ cont.innerHTML = `<div class="aviso"><b>Error</b>${esc(d.error)}</div>`; return; }
-  let h = `<h4 style="margin:0 0 6px">${esc(maquina)} · ${esc(fecha)} — ${fmt(d.metros)} m en ${d.filas.length} hoja(s)</h4>`;
+  let h = `<h4 style="margin:0 0 8px">${esc(maquina)} · ${esc(fecha)} — ${fmt(d.metros)} m en ${d.filas.length} hoja(s)</h4>`;
   h += d.filas.length ? tablaHTML(d.columnas, d.filas) : `<div class="aviso"><b>Sin hojas</b>No hay hojas de esta máquina ese día.</div>`;
   if (d.obs.length) h += `<div class="bloque"><h4>Observaciones de este día (clic para ver la comparación)</h4>` + d.obs.map(o =>
     `<div class="aviso" style="cursor:pointer" data-obs="${o.id}"><span class="prio ${o.prioridad}">${o.prioridad}</span> <b style="display:inline">${esc(o.tipo)}${o.pagada ? " · pagada" : ""}</b> ${esc(o.detalle)}</div>`).join("") + `</div>`;
   cont.innerHTML = h;
 }
-$("#panel-contenido").addEventListener("click", e => {
-  const o = e.target.closest("[data-obs]"); if (o){ irA("obs"); filtro.pagadas = filtro.pagadas || false; (datosObs ? Promise.resolve() : cargarObs()).then(() => { const id = +o.dataset.obs; const f = datosObs.filas.find(x => x.id === id); if (f && f.pagada && !filtro.pagadas){ filtro.pagadas = true; pintarObs(); } abrirComparacion(id); }); return; }
-  const t = e.target.closest("[data-tipo]"); if (t){ irA("obs"); filtro.tipo = t.dataset.tipo; pintarObs(); }
-});
 
 /* ===== arranque ===== */
 async function iniciar(){
   if (!api()) return;
-  aplicarEstado(await api().estado()); cargarObs();
+  aplicarEstado(await api().estado()); cargarObs(); cargarPanel();
 }
 window.addEventListener("pywebviewready", iniciar);
 if (window.pywebview && window.pywebview.api) iniciar();
