@@ -4,24 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DRILLTRACKING - Seguimiento MREDP 2026</title>
+<link rel="icon" type="image/png" href="logo.png">
 <style>
 :root{
   --bg:#ffffff; --card:#f5f5f6; --panel:#ffffff; --borde:#e4e6ea; --texto:#121317; --suave:#6b7280; --negro:#0b0b0d; --negro-t:#ffffff;
   --acento:#1c2b5a; --linea:#1c2b5a; --hover:#ececee; --sel:#e4e8f3; --ok:#2e8b57; --alta:#c0392b; --media:#d98c00; --baja:#7b8794;
   --alta-bg:#fde4e1; --media-bg:#fff1cf; --baja-bg:#eceff3; --dif-bg:#fde4e1; --ok-bg:#e3f4ea; --sombra:0 6px 22px rgba(20,25,40,.10);
   --p-naranja:#fde8c8; --p-lila:#e3e5fb; --p-gris:#e9e9ec; --p-verde:#dcf2e5; --p-rojo:#fde1de;
-}
-@media (prefers-color-scheme: dark){
-  :root:not([data-tema="claro"]){
-    --bg:#101216; --card:#1a1d23; --panel:#20242c; --borde:#2f343e; --texto:#eceef2; --suave:#9aa3b2; --negro:#000; --negro-t:#fff;
-    --acento:#8fb0ff; --linea:#8fb0ff; --hover:#272c36; --sel:#2a3550; --alta-bg:#4a2220; --media-bg:#493812; --baja-bg:#2a3340; --dif-bg:#4a2220; --ok-bg:#16382a;
-    --sombra:0 6px 22px rgba(0,0,0,.5); --p-naranja:#4a3a1c; --p-lila:#2b2f55; --p-gris:#2b2f38; --p-verde:#1b3b2b; --p-rojo:#4a2220;
-  }
-}
-:root[data-tema="oscuro"]{
-  --bg:#101216; --card:#1a1d23; --panel:#20242c; --borde:#2f343e; --texto:#eceef2; --suave:#9aa3b2; --negro:#000; --negro-t:#fff;
-  --acento:#8fb0ff; --linea:#8fb0ff; --hover:#272c36; --sel:#2a3550; --alta-bg:#4a2220; --media-bg:#493812; --baja-bg:#2a3340; --dif-bg:#4a2220; --ok-bg:#16382a;
-  --sombra:0 6px 22px rgba(0,0,0,.5); --p-naranja:#4a3a1c; --p-lila:#2b2f55; --p-gris:#2b2f38; --p-verde:#1b3b2b; --p-rojo:#4a2220;
 }
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
@@ -32,7 +21,8 @@ button{font:inherit;color:inherit;cursor:pointer}
 /* ===== estructura ===== */
 .app{display:grid;grid-template-columns:96px minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100%;padding:14px 14px 14px 0;gap:0;overflow:hidden}
 .side{background:var(--negro);min-height:0;margin:0;display:flex;flex-direction:column;align-items:center;padding:18px 0;position:relative;z-index:5;color:#fff;width:80px;margin-left:14px;border-radius:30px}
-.side .logo{width:54px;height:54px;border-radius:50%;background:#fff;color:#000;display:grid;place-items:center;font-size:26px;font-weight:300;margin-bottom:26px}
+.side .logo{width:56px;height:56px;border-radius:50%;background:#fff;display:grid;place-items:center;margin-bottom:26px;overflow:hidden;cursor:pointer}
+.side .logo img{width:100%;height:100%;display:block}
 .side nav{display:flex;flex-direction:column;gap:6px;width:100%;flex:1}
 .side nav button{position:relative;background:none;border:0;color:#fff;width:100%;height:56px;display:grid;place-items:center;font-size:22px;opacity:.9}
 .side nav button:hover{opacity:1}
@@ -53,9 +43,10 @@ button{font:inherit;color:inherit;cursor:pointer}
 .icono-top{position:relative;background:none;border:0;font-size:22px;padding:6px;border-radius:10px}
 .icono-top:hover{background:var(--card)}
 .icono-top .punto{position:absolute;top:0;right:-2px;min-width:16px;height:16px;border-radius:8px;background:var(--alta);color:#fff;font-size:10px;font-weight:700;display:none;place-items:center;padding:0 4px}
-.usuario{display:flex;align-items:center;gap:10px}
-.usuario .n{text-align:right;line-height:1.15}.usuario .n b{display:block;font-weight:600}.usuario .n small{color:var(--suave);font-size:11px}
-.avatar{width:42px;height:42px;border-radius:50%;background:var(--negro);color:#fff;display:grid;place-items:center;font-weight:600;font-size:14px;letter-spacing:.5px}
+.credito{display:flex;align-items:center;gap:10px;background:var(--card);border:0;border-radius:24px;padding:4px 18px 4px 4px;text-align:left}
+.credito:hover{background:var(--hover)}
+.credito .av{width:40px;height:40px;border-radius:50%;background:var(--negro);color:#fff;display:grid;place-items:center;font-weight:600;font-size:13px;letter-spacing:.5px}
+.credito .tx{line-height:1.15}.credito small{display:block;color:var(--suave);font-size:10.5px}.credito b{font-weight:600;font-size:13px;white-space:nowrap}
 main{flex:1;overflow:auto;position:relative;padding-right:6px;scrollbar-width:thin}
 .vista{display:none;padding:2px 4px 70px 0}
 .vista.activa{display:block}
@@ -66,11 +57,6 @@ main{flex:1;overflow:auto;position:relative;padding-right:6px;scrollbar-width:th
 .spinner{width:14px;height:14px;border:2.5px solid #fff5;border-top-color:#fff;border-radius:50%;animation:gira .8s linear infinite;display:none}
 body.ocupado .spinner{display:inline-block}
 @keyframes gira{to{transform:rotate(360deg)}}
-.pop{position:fixed;left:104px;bottom:78px;background:var(--panel);border:1px solid var(--borde);border-radius:16px;box-shadow:var(--sombra);padding:8px;display:none;min-width:210px;z-index:40}
-.pop.visible{display:block}
-.pop button{display:flex;align-items:center;gap:10px;background:none;border:0;width:100%;padding:10px 12px;border-radius:10px;text-align:left}
-.pop button:hover{background:var(--card)}
-.pop .info{padding:8px 12px 4px;color:var(--suave);font-size:12px}
 
 /* ===== inicio ===== */
 .inicio{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:18px}
@@ -196,7 +182,7 @@ table.mapa td.mes{color:var(--suave);height:14px;font-size:10px;white-space:nowr
 .modal .pie{padding:10px 20px 18px;display:flex;justify-content:flex-end;gap:8px}
 #toast{position:fixed;bottom:70px;left:50%;transform:translateX(-50%);background:var(--negro);color:var(--negro-t);padding:9px 18px;border-radius:14px;display:none;z-index:60;box-shadow:var(--sombra)}
 @media (max-width:1250px){.inicio{grid-template-columns:1fr}.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.hero svg.ilustra{display:none}}
-@media (max-width:900px){.app{grid-template-columns:78px 1fr}.usuario .n{display:none}.g3{grid-template-columns:1fr 1fr}.obs-layout{flex-direction:column}.drawer{width:100%}}
+@media (max-width:900px){.app{grid-template-columns:78px 1fr}.credito .tx{display:none}.credito{padding:4px}.g3{grid-template-columns:1fr 1fr}.obs-layout{flex-direction:column}.drawer{width:100%}}
 </style>
 </head>
 <body>
@@ -236,7 +222,7 @@ table.mapa td.mes{color:var(--suave);height:14px;font-size:10px;white-space:nowr
 
 <div class="app">
   <aside class="side">
-    <div class="logo" title="DRILLTRACKING">&#9651;</div>
+    <div class="logo" id="logo" title="DRILLTRACKING"><img src="logo.png" alt="DRILLTRACKING"></div>
     <nav id="nav">
       <button data-vista="operacion" class="activa" title="Inicio"><svg class="ic"><use href="#i-home"/></svg></button>
       <button data-vista="panel" title="Panel visual"><svg class="ic"><use href="#i-grid"/></svg></button>
@@ -244,7 +230,6 @@ table.mapa td.mes{color:var(--suave);height:14px;font-size:10px;white-space:nowr
       <button data-vista="obs" title="Observaciones"><svg class="ic"><use href="#i-archive"/></svg><span class="punto cero" id="badge-obs">0</span></button>
     </nav>
     <div class="abajo">
-      <button id="btn-ajustes" title="Ajustes"><svg class="ic"><use href="#i-settings"/></svg></button>
       <button id="btn-salir" title="Cerrar la aplicación"><svg class="ic"><use href="#i-logout"/></svg></button>
     </div>
   </aside>
@@ -254,7 +239,7 @@ table.mapa td.mes{color:var(--suave);height:14px;font-size:10px;white-space:nowr
       <label class="buscar"><svg class="ic"><use href="#i-search"/></svg><input id="busca-global" placeholder="Buscar observaciones: sondaje, hoja, máquina…" autocomplete="off"></label>
       <span class="espacio"></span>
       <button class="icono-top" id="btn-campana" title="Observaciones de prioridad alta"><svg class="ic"><use href="#i-bell"/></svg><span class="punto" id="campana-n"></span></button>
-      <div class="usuario"><div class="n"><b>DRILLTRACKING</b><small id="ver">MREDP 2026</small></div><div class="avatar">FR</div></div>
+      <button class="credito" id="btn-credito" title="Acerca de DRILLTRACKING"><span class="av">FR</span><span class="tx"><small>Realizado por</small><b>Felix Recines Trinidad</b></span></button>
     </div>
 
     <main>
@@ -378,12 +363,7 @@ table.mapa td.mes{color:var(--suave);height:14px;font-size:10px;white-space:nowr
   </div>
 </div>
 
-<div class="estado"><span class="spinner" id="spinner"></span><span id="mensajes"></span><span id="acerca"></span></div>
-<div class="pop" id="pop-ajustes">
-  <div class="info" id="ver-ajustes"></div>
-  <button id="btn-tema"><svg class="ic"><use href="#i-moon"/></svg><span id="tema-t">Tema oscuro</span></button>
-  <button id="btn-acerca"><svg class="ic"><use href="#i-info"/></svg>Acerca de</button>
-</div>
+<div class="estado"><span class="spinner" id="spinner"></span><span id="mensajes"></span></div>
 <div id="capa"><div class="modal info" id="modal"><h3 id="m-titulo"></h3><div class="txt" id="m-texto"></div><div class="pie" id="m-botones"></div></div></div>
 <div id="toast"></div>
 
@@ -401,8 +381,8 @@ const DT = {
   /* --- llamados desde Python --- */
   mensaje(id, tipo, titulo, texto, botones){ colaModal.push({id, tipo, titulo, texto, botones}); mostrarModal(); },
   setEnabled(nombre, v){ $$(`[data-accion="${nombre}"]`).forEach(b => b.disabled = !v); },
-  setText(nombre, t){ if (nombre === "Mensajes") { $("#mensajes").textContent = t; $("#mensajes").title = t; } else if (nombre === "aboutlabel") $("#acerca").textContent = t ? " · " + t : ""; },
-  setVisible(nombre, v){ if (nombre === "aboutlabel") $("#acerca").style.display = v ? "" : "none"; },
+  setText(nombre, t){ if (nombre === "Mensajes") { $("#mensajes").textContent = t; $("#mensajes").title = t; } },
+  setVisible(nombre, v){},
   ocupado(nombre, v){ document.body.classList.toggle("ocupado", v); $$(`[data-accion="${nombre}"]`).forEach(b => b.classList.toggle("cargando", v)); },
   obsActualizadas(c){ estado.conteo = c; pintarBadge(); if (vistaActual === "obs") cargarObs(); else obsSucia = true; cargarPanel(); },
   estadoInicial(e){ aplicarEstado(e); cargarObs(); cargarPanel(); }
@@ -412,8 +392,7 @@ function aplicarEstado(e){
   if (!e) return;
   for (const [n, v] of Object.entries(e.botones || {})) DT.setEnabled(n, v);
   if (e.mensaje !== undefined) DT.setText("Mensajes", e.mensaje);
-  $("#acerca").style.display = e.about ? "" : "none";
-  if (e.version){ $("#ver-ajustes").textContent = "Versión " + e.version; }
+  estado.info = {licencia: e.licencia, version: e.version};
 }
 
 /* ===== modales (QMessageBox) ===== */
@@ -422,7 +401,8 @@ function mostrarModal(){
   if (modalActivo || !colaModal.length) return;
   modalActivo = colaModal.shift();
   const m = $("#modal"); m.className = "modal " + modalActivo.tipo;
-  $("#m-titulo").textContent = modalActivo.titulo; $("#m-texto").textContent = modalActivo.texto;
+  $("#m-titulo").textContent = modalActivo.titulo; $("#m-titulo").style.display = modalActivo.titulo ? "" : "none";
+  if (modalActivo.html) $("#m-texto").innerHTML = modalActivo.html; else $("#m-texto").textContent = modalActivo.texto;
   const pie = $("#m-botones"); pie.innerHTML = "";
   const defs = {ok: ["Aceptar", 1], yes: ["Sí", 2], no: ["No", 4]};
   modalActivo.botones.forEach((b, i) => {
@@ -456,7 +436,7 @@ function pintarBadge(){
   b.title = `${c.alta || 0} alta · ${c.media || 0} media · ${c.baja || 0} baja`;
   const n = $("#campana-n"); n.textContent = c.alta || ""; n.style.display = c.alta ? "grid" : "none";
 }
-const estado = {conteo: null};
+const estado = {conteo: null, info: null};
 
 /* ===== botones de operación ===== */
 document.addEventListener("click", async e => {
@@ -474,14 +454,11 @@ $("#hero-btn").onclick = () => { if (estado.conteo && estado.conteo.total) irA("
 /* ===== barra superior y ajustes ===== */
 $("#busca-global").addEventListener("keydown", e => { if (e.key !== "Enter") return; filtro.txt = e.target.value; $("#f-txt").value = filtro.txt; irA("obs"); if (datosObs) pintarObs(); else cargarObs(); });
 $("#btn-campana").onclick = () => { irA("obs"); filtro.prio = new Set(["Alta"]); $$(".chip[data-prio]").forEach(c => c.classList.toggle("on", c.dataset.prio === "Alta")); (datosObs ? Promise.resolve() : cargarObs()).then(pintarObs); };
-$("#btn-ajustes").onclick = e => { e.stopPropagation(); $("#pop-ajustes").classList.toggle("visible"); };
-document.addEventListener("click", e => { if (!e.target.closest("#pop-ajustes,#btn-ajustes")) $("#pop-ajustes").classList.remove("visible"); });
-$("#btn-acerca").onclick = async () => { $("#pop-ajustes").classList.remove("visible"); if (api()) { const v = await api().acerca_de(); $("#acerca").style.display = v ? "" : "none"; } };
-function pintarTema(){ const r = document.documentElement; const o = r.dataset.tema === "oscuro" || (!r.dataset.tema && matchMedia("(prefers-color-scheme: dark)").matches);
-  $("#tema-t").textContent = o ? "Tema claro" : "Tema oscuro"; $("#btn-tema use").setAttribute("href", o ? "#i-sun" : "#i-moon"); }
-$("#btn-tema").onclick = () => { const r = document.documentElement; const o = r.dataset.tema === "oscuro" || (!r.dataset.tema && matchMedia("(prefers-color-scheme: dark)").matches); r.dataset.tema = o ? "claro" : "oscuro"; try { localStorage.setItem("dt-tema", r.dataset.tema); } catch(e){} pintarTema(); if (datosPanel) pintarAnalitica(); };
-try { const t = localStorage.getItem("dt-tema"); if (t) document.documentElement.dataset.tema = t; } catch(e){}
-pintarTema();
+function abrirAcerca(){
+  const lic = (estado.info && estado.info.licencia) ? `<div style="color:var(--suave);font-size:12px;margin-top:10px">Licencia vigente hasta el ${esc(estado.info.licencia)} · versión ${esc(estado.info.version || "")}</div>` : "";
+  colaModal.push({id: "local", tipo: "info", titulo: "", html: `<div style="text-align:center;padding:4px 0 2px"><img src="logo.png" alt="" style="width:92px;height:92px;border-radius:50%;box-shadow:var(--sombra)"><h3 style="margin:12px 0 2px;padding:0;font-size:18px">DRILLTRACKING</h3><div style="color:var(--suave)">Seguimiento MREDP 2026</div><div style="margin-top:14px;font-size:12px;color:var(--suave)">Realizado por</div><div style="font-size:16px;font-weight:600">Felix Recines Trinidad</div>${lic}</div>`, botones: ["ok"], local: () => {}}); mostrarModal();
+}
+$("#btn-credito").onclick = abrirAcerca; $("#logo").onclick = abrirAcerca;
 $("#btn-salir").onclick = () => confirmarLocal("Cerrar la aplicación", "¿Desea cerrar DRILLTRACKING?", () => { if (api()) api().salir(); });
 
 /* ===== gráficos SVG (sin librerías) ===== */

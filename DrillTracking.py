@@ -7982,7 +7982,7 @@ class Api:
     def estado(self):
         return {"botones": {n: w._habilitado for n, w in self._app._widgets.items()},
                 "mensaje": self._app.Mensajes.text(), "about": not self._app.aboutlabel.isHidden(),
-                "version": VERSION_APP}
+                "version": VERSION_APP, "licencia": FECHA_LICENCIA.strftime("%d/%m/%Y")}
 
     def ejecutar(self, nombre):
         metodo = ACCIONES_BOTONES.get(nombre)
@@ -8083,8 +8083,40 @@ class Api:
             return False
 
 
+TITULO_VENTANA = "DRILLTRACKING - Seguimiento MREDP 2026"
+
+
+def _ruta_icono():
+    return _ruta_interfaz().parent / "ico.ico"
+
+
+def _aplicar_icono_windows():
+    """En Windows pywebview no pone el ícono en la ventana: se asigna aquí el de interfaz_web/ico.ico (barra de
+    título y barra de tareas). Si algo falla se ignora: solo cambia el aspecto."""
+    if not sys.platform.startswith("win") or not _ruta_icono().exists():
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        user32.FindWindowW.restype = wintypes.HWND
+        user32.LoadImageW.restype = wintypes.HANDLE
+        user32.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+        user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        hwnd = user32.FindWindowW(None, TITULO_VENTANA)
+        if not hwnd:
+            return
+        for tamano, tipo in ((32, 1), (16, 0)):  # ICON_BIG = 1, ICON_SMALL = 0
+            icono = user32.LoadImageW(None, str(_ruta_icono()), 1, tamano, tamano, 0x10)  # IMAGE_ICON, LR_LOADFROMFILE
+            if icono:
+                user32.SendMessageW(hwnd, 0x80, tipo, icono)  # WM_SETICON
+    except Exception:
+        traceback.print_exc()
+
+
 def _iniciar(app, ventana):
     """Se ejecuta en un hilo cuando la ventana ya está abierta: verifica la licencia y deja la página al día."""
+    _aplicar_icono_windows()
     if not app.verificar_licencia():
         ventana.destroy()
         return
@@ -8102,11 +8134,19 @@ def main():
     ruta = _ruta_interfaz()
     if not ruta.exists():
         sys.exit(f"No se encontró la interfaz: {ruta}")
-    ventana = webview.create_window("DRILLTRACKING - Seguimiento MREDP 2026", url=ruta.as_uri(), js_api=Api(app),
+    if sys.platform.startswith("win"):
+        try:  # identidad propia en la barra de tareas (si no, Windows agrupa la ventana con "python")
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("MREDP.DrillTracking")
+        except Exception:
+            pass
+    ventana = webview.create_window(TITULO_VENTANA, url=ruta.as_uri(), js_api=Api(app),
                                     width=1240, height=860, min_size=(960, 640))
     _Puente.ventana = ventana
     ventana.events.closed += _Puente.cancelar_todo
-    webview.start(_iniciar, (app, ventana), debug=("--debug" in sys.argv))
+    import inspect
+    extras = {"icon": str(_ruta_icono())} if "icon" in inspect.signature(webview.start).parameters and _ruta_icono().exists() else {}
+    webview.start(_iniciar, (app, ventana), debug=("--debug" in sys.argv), **extras)
 
 
 def _ruta_interfaz():
