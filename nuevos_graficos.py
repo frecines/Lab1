@@ -78,7 +78,7 @@ def matriz(fig, t, filas, columnas, valor, titulo, subtitulo="", pie="", fmt="{:
     eg.pie(fig, pie)
 
 
-def error_por_batch(fig, d, titulo, umbral_ambar=5, umbral_rojo=10, pie=""):
+def error_por_batch(fig, d, titulo, umbral_ambar=5, umbral_rojo=10, pie="", etiqueta="Batch"):
     """d: pares con columnas BATCH y error (bool)."""
     if d.empty:
         return _sin_datos(fig, titulo)
@@ -95,7 +95,7 @@ def error_por_batch(fig, d, titulo, umbral_ambar=5, umbral_rojo=10, pie=""):
                                  (total, f"Total {total:.1f}%", eg.TINTA)])
     for x, (t, n) in enumerate(zip(g.te, g.n)):
         ax.text(x, t + 0.01 * (g.te.max() or 1), f"{n}", ha="center", va="bottom", fontsize=eg.fs(7), color=eg.SUAVE)
-    ax.set_xlabel("Batch  (el número sobre cada barra es el N de pares)")
+    ax.set_xlabel(f"{etiqueta}  (el número sobre cada barra es el N de pares)")
     ax.set_ylabel("Tasa de error (%)")
     ax.grid(axis="x", visible=False)
     eg.cabecera(fig, titulo, "¿Algún lote empeora? Verde ≤ 5 %, ámbar ≤ 10 %, rojo > 10 %")
@@ -203,3 +203,80 @@ def bland_altman(fig, x, y, titulo, unidad, pie=""):
                 [(f"Sesgo {mu:+.1f} %", eg.color_clase("Aceptable" if abs(mu) <= 5 else "Cuestionable" if abs(mu) <= 10 else "Inaceptable")),
                  (f"N {len(x)}", eg.SUAVE)])
     eg.pie(fig, pie)
+
+
+def precedente_blanco(fig, d, titulo, unidad, pie=""):
+    """d: un registro por blanco con `prec` (ley de la muestra anterior), `valor`, `limite` y COD_LAB."""
+    d = d.dropna(subset=["prec", "valor"]) if len(d) else d
+    if d.empty:
+        return _sin_datos(fig, titulo)
+    ax = eg.preparar(fig, derecha=0.86)
+    limite = float(d.limite.iloc[0])
+    techo = max(float(d.valor.max()), limite) * 1.15
+    eg.banda(ax, limite, techo, eg.ROJO, 0.03)
+    ax.axhline(limite, color=eg.ROJO, linestyle="--", linewidth=eg.lw(1.3), zorder=2)
+    eg.puntos(ax, d.prec, d.valor, eg.AZUL)
+    if len(d) >= 2 and d.prec.nunique() > 1:
+        m, b = np.polyfit(d.prec, d.valor, 1)
+        x = np.array([d.prec.min(), d.prec.max()])
+        ax.plot(x, b + m * x, color=eg.VERDE, linestyle="--", linewidth=eg.lw(1.3), zorder=2)
+    ax.set_ylim(min(0, float(d.valor.min())), techo)
+    eg.etiquetas_sin_solape(ax, [(limite, f"Límite {limite:.4g}", eg.ROJO)])
+    ax.set_xlabel(f"Ley de la muestra precedente ({unidad})")
+    ax.set_ylabel(f"Ley del blanco ({unidad})")
+    eg.cabecera(fig, titulo, "¿El blanco se contamina con la ley de la muestra anterior?", [(f"N {len(d)}", eg.SUAVE)])
+    eg.pie(fig, pie or "Línea verde: tendencia lineal")
+
+
+def historico_estandares(fig, d, titulo, pie=""):
+    """d: BATCH, tipo, pct (media del estandar en el batch como % de su valor certificado)."""
+    if d.empty:
+        return _sin_datos(fig, titulo)
+    ax = eg.preparar(fig)
+    eg.banda(ax, 95, 105, eg.VERDE, 0.05)
+    ax.axhline(100, color=eg.VERDE, linewidth=eg.lw(1.2))
+    for v in (95, 105):
+        ax.axhline(v, color=eg.AMBAR, linestyle="--", linewidth=eg.lw(1))
+    colores = [eg.AZUL, eg.AMBAR, eg.ROJO, eg.VERDE]
+    for i, (t, g) in enumerate(d.groupby("tipo", sort=False)):
+        g = g.sort_values("BATCH")
+        ax.plot(g.BATCH.astype(str), g.pct, color=colores[i % 4], linewidth=eg.lw(1.6), marker="o", markersize=eg.s(4), label=t)
+    eg.etiquetas_sin_solape(ax, [(105, "105 %", eg.AMBAR), (100, "100 %", eg.VERDE), (95, "95 %", eg.AMBAR)])
+    ax.legend(loc="upper left", frameon=False, fontsize=eg.fs(8.5), ncol=3)
+    ax.tick_params(axis="x", labelrotation=60)
+    ax.set_xlabel("Batch")
+    ax.set_ylabel("Media del estándar (% del valor certificado)")
+    eg.cabecera(fig, titulo, "Evolución de los estándares batch a batch (banda verde: ±5 %)")
+    eg.pie(fig, pie)
+
+
+def error_relativo(fig, d, titulo, unidad, ld=None, lpd=None, pie=""):
+    """d: pares con `promedio`, `ER` (%) y COD_LAB. ld / lpd opcionales (lineas verticales)."""
+    d = d.dropna(subset=["promedio", "ER"]) if len(d) else d
+    d = d[d.promedio > 0] if len(d) else d
+    if d.empty:
+        return _sin_datos(fig, titulo)
+    ax = eg.preparar(fig, derecha=0.95)
+    eg.puntos(ax, d.promedio, d.ER, eg.AZUL)
+    ax.set_xscale("log")
+    marcas = [(v, t, c, ls) for v, t, c, ls in ((ld, "LD", eg.SUAVE, ":"), (lpd, "LPD", eg.ROJO, "--")) if v]
+    for v, t, c, ls in marcas:
+        ax.axvline(v, color=c, linestyle=ls, linewidth=eg.lw(1.3), zorder=2)
+        ax.annotate(f"{t} {v:.4g}", xy=(v, 1), xycoords=("data", "axes fraction"), xytext=(4, -10), textcoords="offset points",
+                    fontsize=eg.fs(8), color=c, va="top")
+    ax.set_xlabel(f"Promedio del par ({unidad}, escala log)")
+    ax.set_ylabel("Error relativo (%)")
+    eg.cabecera(fig, titulo, "ER = |original − duplicado| / promedio × 100", [(f"Pares {len(d)}", eg.SUAVE)])
+    eg.pie(fig, pie)
+
+
+def serie_estandar(valores):
+    """Serie de un estandar (valores en orden) -> DataFrame con orden, valor, media, sd y banderas a/b/c como detalle_estandar."""
+    v = pd.Series(valores, dtype=float).dropna().reset_index(drop=True)
+    mu = v.mean() if len(v) else np.nan
+    sd = v.std(ddof=1) if len(v) > 1 else np.nan
+    mas, menos = v > mu + 2 * sd, v < mu - 2 * sd
+    a = mas | menos
+    b = (v > mu + 3 * sd) | (v < mu - 3 * sd)
+    c = pd.Series([i > 0 and ((mas[i] and mas[i - 1]) or (menos[i] and menos[i - 1])) for i in range(len(v))], dtype=bool)
+    return pd.DataFrame({"orden": np.arange(1, len(v) + 1), "valor": v, "media": mu, "sd": sd, "a": a, "b": b, "c": c})

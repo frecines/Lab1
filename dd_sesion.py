@@ -21,6 +21,7 @@ import dd_informe
 import dd_leyendas
 import dd_leyes as dl
 import dd_params as dp
+import qaqc_plots as qp
 import dd_plots
 import dd_labsec as dls
 import dd_labsec_plots as dlp
@@ -65,7 +66,9 @@ TIPOS_CATEGORIA = {"Duplicados": dp.TIPOS_DUP, "Blancos": dp.TIPOS_BLANCO, "Est�
                    # graficos adicionales: solo se ven en la aplicacion, no van al informe
                    "★ Resumen del periodo": [], "★ Sesgo de estándares": [], "★ Matriz de precisión": [],
                    "★ Matriz de contaminación": [], "★ Error por batch": dp.TIPOS_DUP,
-                   "★ CUSUM del estándar": dp.TIPOS_STD, "★ Levey-Jennings (z)": dp.TIPOS_STD}
+                   "★ CUSUM del estándar": dp.TIPOS_STD, "★ Levey-Jennings (z)": dp.TIPOS_STD,
+                   "★ Q-Q de duplicados": dp.TIPOS_DUP, "★ RD-Plot de duplicados": dp.TIPOS_DUP,
+                   "★ Precedente vs blanco": dp.TIPOS_BLANCO, "★ Histórico de estándares": []}
 NOTA_RESULTADOS = ("Original = datos crudos tal como vienen del batch y del laboratorio. Con cambios = aplicando la "
                    "bitácora. Precisión: 0-5 % Excelente, 5-10 % Aceptable, 10-20 % Marginal, > 20 % Pobre. "
                    "Exactitud: sesgo 0-5 % Aceptable, 5-10 % Cuestionable, > 10 % Inaceptable (media, sesgo y CV sin "
@@ -490,6 +493,33 @@ class Diamantina:
             dibujar = lambda fig: ng.matriz(fig, d5, filas, dp.ELEM, "TE", "Contaminación: tasa de error por elemento",    # noqa: E731
                                              "Verde ≤ 5 %", pie)
             tam = (8.2, 1.9 + 0.55 * len(filas))
+        elif categoria in ("★ Q-Q de duplicados", "★ RD-Plot de duplicados"):
+            d = dc.pares_duplicados(m, tipo, elemento, p)
+            if categoria.startswith("★ Q-Q"):
+                dibujar = lambda fig: qp.grafico_qq(fig, d.orig, d.dup, f"{dp.CORTO[tipo]} — {elemento}: Q-Q", f"Original ({dp.UNIDAD[elemento]})",   # noqa: E731
+                                                    f"Duplicado ({dp.UNIDAD[elemento]})", "Original", "Duplicado")
+            else:
+                suma = (d.orig + d.dup).replace(0, float("nan"))
+                dr = d.assign(prom=suma / 2, rd=200 * (d.orig - d.dup) / suma)
+                dibujar = lambda fig: qp.grafico_rd(fig, dr, "prom", "rd", f"{dp.CORTO[tipo]} — {elemento}: RD", elemento, id_col="COD_LAB")   # noqa: E731
+            tam = (8, 8)
+        elif categoria == "★ Precedente vs blanco":
+            b = dc.detalle_blancos(m, tipo, elemento, p)
+            prev = m.drop_duplicates("COD_LAB").set_index("COD_LAB")[elemento].astype(float)
+            pa = m.drop_duplicates("COD_LAB").set_index("COD_LAB").PARENT
+            b = b.assign(prec=b.COD_LAB.map(pa).map(prev))
+            dibujar = lambda fig: ng.precedente_blanco(fig, b, f"{dp.CORTO[tipo]} — {elemento}: muestra precedente vs blanco", dp.UNIDAD[elemento], pie=pie)   # noqa: E731
+            tam = (8, 6.5)
+        elif categoria == "★ Histórico de estándares":
+            filas = []
+            for t_ in dp.TIPOS_STD:
+                ds = dc.detalle_estandar(m, t_, elemento, p)
+                if len(ds):
+                    bv = float(p["BV"][t_][elemento])
+                    filas += [{"BATCH": bt, "tipo": dp.CORTO[t_], "pct": g.valor.mean() / bv * 100} for bt, g in ds.groupby("BATCH")]
+            dh = pd.DataFrame(filas, columns=["BATCH", "tipo", "pct"])
+            dibujar = lambda fig: ng.historico_estandares(fig, dh, f"{elemento}: estándares por batch", pie=pie)   # noqa: E731
+            tam = (11, 5.5)
         elif categoria == "★ Error por batch":
             d = dc.pares_duplicados(m, tipo, elemento, p)
             dibujar = lambda fig: ng.error_por_batch(fig, d, f"{dp.CORTO[tipo]} — {elemento}: tasa de error por batch", pie=pie)   # noqa: E731

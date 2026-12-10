@@ -4,7 +4,9 @@ const DD = { info: null, graf: { cat: "Duplicados", tipo: 0, elem: "Cu", ver: tr
 const DD_CATS = { Duplicados: ["Duplicado de Campo", "Duplicado Grueso (Rechazo)", "Duplicado de Pulpa"], Blancos: ["Blanco Fino", "Blanco Grueso"], Estándares: ["STD Bajo", "STD Medio", "STD Alto"], LPD: [],
   "★ Resumen del periodo": [], "★ Sesgo de estándares": [], "★ Matriz de precisión": [], "★ Matriz de contaminación": [],
   "★ Error por batch": ["Duplicado de Campo", "Duplicado Grueso (Rechazo)", "Duplicado de Pulpa"],
-  "★ CUSUM del estándar": ["STD Bajo", "STD Medio", "STD Alto"], "★ Levey-Jennings (z)": ["STD Bajo", "STD Medio", "STD Alto"] };
+  "★ CUSUM del estándar": ["STD Bajo", "STD Medio", "STD Alto"], "★ Levey-Jennings (z)": ["STD Bajo", "STD Medio", "STD Alto"],
+  "★ Q-Q de duplicados": ["Duplicado de Campo", "Duplicado Grueso (Rechazo)", "Duplicado de Pulpa"], "★ RD-Plot de duplicados": ["Duplicado de Campo", "Duplicado Grueso (Rechazo)", "Duplicado de Pulpa"],
+  "★ Precedente vs blanco": ["Blanco Fino", "Blanco Grueso"], "★ Histórico de estándares": [] };
 let DD_ELEM = ["Cu", "Ag", "Mo", "As", "Zn"];       // elementos del proyecto abierto (base + adicionales)
 async function ddActualizarElementos() { try { DD_ELEM = (await llamar("elementos")).map((x) => x.nombre); } catch (e) { /* sin proyecto */ } }
 

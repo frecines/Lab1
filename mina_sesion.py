@@ -34,7 +34,9 @@ TITULOS = {"blanco": "Blancos", "precedente": "Muestras precedentes vs blanco",
            "historico": "Histórico por mes - Blancos y Estándares", "rma": "RMA - Laboratorio externo",
            "qq_rma": "Q-Q Plot laboratorio externo vs interno", "rd_rma": "RD-Plot laboratorio externo vs interno",
            "cuss": "CuSS Certimin vs SGS",
-           "ba_rma": "Bland-Altman - Laboratorio externo", "sesgo_std": "Sesgo de los estándares"}
+           "ba_rma": "Bland-Altman - Laboratorio externo", "sesgo_std": "Sesgo de los estándares",
+           "cusum": "★ CUSUM del estándar", "lj": "★ Levey-Jennings (z)", "err_lab": "★ Error por reporte de laboratorio",
+           "err_rel": "★ Error relativo vs ley", "matriz": "★ Matrices de precisión y contaminación", "resumen": "★ Resumen del periodo"}
 
 
 def _plots():
@@ -467,6 +469,78 @@ class Mina:
         return [("Sesgo", "Sesgo de los estándares", (10, 3 + 0.35 * max(len(filas), 1)), functools.partial(
             ng.sesgo_barras, t4=pd.DataFrame(filas, columns=["elem", "std", "sesgo", "clase"]), pie="Operación mina"))]
 
+    # ---- graficos informativos (solo en la aplicacion; los mismos que tiene diamantina)
+    def _lista_serie_std(self, clave, funcion, prefijo):
+        conf, df = self.res.conf_std[clave], self.res.estandares[clave]
+        graficos = []
+        for e in ["CU", "AG", "AS", "MO", "ZN"]:
+            if e not in df or df[e].count() < 3:
+                continue
+            d = ng.serie_estandar(df[e])
+            nombre = "deriva (CUSUM)" if funcion is ng.cusum else "escala z"
+            graficos.append((cfg.ETIQUETA[e], f"{prefijo} {conf['codigo']} {e}", (10, 5), functools.partial(
+                funcion, d=d, titulo=f"{conf['codigo']} — {cfg.ETIQUETA[e]}: {nombre}", pie="Operación mina")))
+        return graficos
+
+    def _lista_err_lab(self, clave):
+        df = self.res.duplicados[clave]
+        return [(cfg.ETIQUETA[e], f"Error por reporte {clave} {e}", (10, 5), functools.partial(
+            ng.error_por_batch, d=pd.DataFrame({"BATCH": df["LAB_REPORT"], "error": df[f"{e}_ERR"]}).dropna(),
+            titulo=f"{cfg.DUPLICADOS[clave]['nombre']} — {cfg.ETIQUETA[e]}: tasa de error por reporte", pie="Operación mina",
+            etiqueta="Reporte de laboratorio")) for e in cfg.ELEMENTOS if f"{e}_ERR" in df]
+
+    def _lista_err_rel(self, clave):
+        df = self.res.duplicados[clave]
+        return [(cfg.ETIQUETA[e], f"Error relativo {clave} {e}", (8, 6.5), functools.partial(
+            ng.error_relativo, d=pd.DataFrame({"promedio": df[f"{e}_PROM"], "ER": df[f"{e}_RD"].abs()}),
+            titulo=f"{cfg.DUPLICADOS[clave]['nombre']} — {cfg.ETIQUETA[e]}: error relativo vs ley", unidad="%", pie="Operación mina"))
+            for e in cfg.ELEMENTOS if f"{e}_RD" in df]
+
+    @staticmethod
+    def _clase_te(te, umbral):
+        return "Aceptable" if te <= umbral else "Marginal" if te <= 2 * umbral else "Pobre"
+
+    def _tabla_te(self):
+        """Tasas de error por control y elemento: duplicados (precision, umbral 10 %) y blancos (contaminacion, 5 %)."""
+        filas = []
+        for tipo, fuente, umbral in (("p", self.res.duplicados, 10), ("c", self.res.blancos, 5)):
+            for clave, df in fuente.items():
+                for e in cfg.ELEMENTOS:
+                    if f"{e}_ERR" not in df:
+                        continue
+                    te = calc.tasa(df, f"{e}_ERR")
+                    if pd.notna(te):
+                        filas.append({"tipo": tipo, "control": clave, "elem": cfg.ETIQUETA[e], "TE": te, "clase": self._clase_te(te, umbral)})
+        return pd.DataFrame(filas, columns=["tipo", "control", "elem", "TE", "clase"])
+
+    def _lista_matriz(self):
+        t = self._tabla_te()
+        columnas = [cfg.ETIQUETA[e] for e in cfg.ELEMENTOS]
+        graficos = []
+        for tipo, titulo, sub_ in (("p", "Precisión: tasa de error por elemento", "Verde ≤ 10 % · ámbar 10–20 % · rojo > 20 %"),
+                                   ("c", "Contaminación: tasa de error por elemento", "Verde ≤ 5 %")):
+            d = t[t.tipo == tipo]
+            filas = list(dict.fromkeys(d.control))
+            graficos.append((titulo.split(":")[0], f"Matriz {titulo.split(':')[0]}", (8.2, 1.9 + 0.55 * max(len(filas), 1)),
+                             functools.partial(ng.matriz, t=d, filas=filas, columnas=columnas, valor="TE", titulo=titulo, subtitulo=sub_, pie="Operación mina")))
+        return graficos
+
+    def _lista_resumen(self):
+        t = self._tabla_te()
+        tarj = []
+        for etq, tipo in (("PRECISIÓN", "p"), ("CONTAMINACIÓN", "c")):
+            d = t[t.tipo == tipo]
+            if len(d):
+                w = d.sort_values("TE", ascending=False).iloc[0]
+                tarj.append((etq, w["clase"], f"Peor caso: {w.elem} {w.control} · TE {w.TE:.1f} %", eg.color_clase(w["clase"])))
+        filas = self._lista_sesgo_std()[0][3].keywords["t4"]
+        if len(filas):
+            w = filas.reindex(filas.sesgo.abs().sort_values(ascending=False).index).iloc[0]
+            tarj.append(("EXACTITUD", w["clase"], f"Peor caso: {w.elem} {w['std']} · sesgo {w.sesgo:+.1f} %", eg.color_clase(w["clase"])))
+        tarj.append(("MUESTRAS", f"{len(self.res.bd_total):,}", "Muestras del rango procesado", eg.AZUL))
+        return [("Resumen", "Resumen del periodo", (10, 3.4), functools.partial(
+            ng.panel, tarjetas=tarj, titulo="Resumen del periodo", subtitulo="Estado de cada evaluación de un vistazo", pie="Operación mina"))]
+
     def _lista_cuss(self):
         plots = _plots()
         return [("CuCi vs CuSS", "LinePlot CUSS CUCI", (12, 8),
@@ -480,10 +554,20 @@ class Mina:
         return [f"Valores referenciales (CV del BV > {cfg.UMBRAL_CV_ESTANDAR}%): " + ", ".join(ref)] if ref else []
 
     def _lista(self, grupo, clave):
-        if grupo == "sesgo_std":
+        if grupo in ("sesgo_std", "matriz", "resumen"):
             if self.res is None:
                 raise ValueError("Primero procese los datos en Importación.")
-            return self._lista_sesgo_std()
+            return {"sesgo_std": self._lista_sesgo_std, "matriz": self._lista_matriz, "resumen": self._lista_resumen}[grupo]()
+        if grupo in ("cusum", "lj", "err_lab", "err_rel"):
+            if self.res is None:
+                raise ValueError("Primero procese los datos en Importación.")
+            if not clave:
+                raise ValueError("Elija un estándar o un duplicado.")
+            if grupo == "err_lab":
+                return self._lista_err_lab(clave)
+            if grupo == "err_rel":
+                return self._lista_err_rel(clave)
+            return self._lista_serie_std(clave, ng.cusum if grupo == "cusum" else ng.levey_jennings, TITULOS[grupo])
         if grupo in ("rma", "qq_rma", "rd_rma", "cuss", "ba_rma"):
             if self.bd_rma is None:
                 raise ValueError("Procese primero el control externo.")
@@ -517,11 +601,13 @@ class Mina:
         elif grupo == "historico":
             avisos = self._avisos_referenciales(list(self.res.conf_std))
         titulo = TITULOS.get(grupo, grupo)
-        if clave and grupo in ("blanco", "precedente", "duplicado", "qq", "rd"):
+        if clave and grupo in ("blanco", "precedente", "duplicado", "qq", "rd", "err_lab", "err_rel"):
             base = cfg.BLANCOS if grupo in ("blanco", "precedente") else cfg.DUPLICADOS
             titulo = f"{titulo} - {base[clave]['nombre']}"
         elif grupo == "estandar":
             titulo = self.res.conf_std[clave]["titulo"]
+        elif grupo in ("cusum", "lj"):
+            titulo = f"{titulo} - {self.res.conf_std[clave]['titulo']}"
         return {"titulo": titulo, "avisos": avisos,
                 "graficos": [dict(nombre=pestana, archivo=archivo, **wu.figura_web(dib, tam))
                              for pestana, archivo, tam, dib in lista]}

@@ -106,8 +106,10 @@ async function minaDuplicados(cont) {
   anadir(cont, h("h1", null, "Duplicados"));
   if (minaRequiereProcesado(cont)) return;
   const t = await llamar("tablas");
-  const grupo = (titulo, clave, tabErr) => tarjeta(titulo, botonesGraf(["Dispersión", "duplicado", clave], ["Q-Q Plot", "qq", clave], ["RD-Plot", "rd", clave]), tabla(tabErr, { clase: "baja" }));
-  anadir(cont, tarjeta("Resumen de duplicados", tabla(t.Duplicado, { clase: "baja" })),
+  const grupo = (titulo, clave, tabErr) => tarjeta(titulo, botonesGraf(["Dispersión", "duplicado", clave], ["Q-Q Plot", "qq", clave], ["RD-Plot", "rd", clave], ["★ Error por reporte", "err_lab", clave], ["★ Error relativo", "err_rel", clave]), tabla(tabErr, { clase: "baja" }));
+  anadir(cont, h("div", { class: "fila" }, h("button", { title: "Gráfico adicional (solo en la aplicación)", onclick: () => minaGraficos("resumen") }, "★ Resumen del periodo"),
+      h("button", { title: "Gráfico adicional (solo en la aplicación)", onclick: () => minaGraficos("matriz") }, "★ Matrices de precisión y contaminación")),
+    tarjeta("Resumen de duplicados", tabla(t.Duplicado, { clase: "baja" })),
     grupo("Duplicado de campo — errores", "DC", t.ErrorDuplicadoCampo), grupo("Rechazo grueso — errores", "RG", t.ErrorRechazoGrueso),
     grupo("Duplicado de pulpa — errores", "DP", t.ErrorDuplicadoPulpa));
 }
@@ -121,7 +123,9 @@ async function minaEstandares(cont) {
   const sel = selectorDe(MINA.est.estandares.map((s) => [s.clave, s.texto]), clave, (v) => (clave = v));
   anadir(cont, 
     h("div", { class: "fila" }, sel, h("button", { disabled: !clave, onclick: () => minaGraficos("estandar", clave) }, "Gráficos del estándar"),
-      h("button", { onclick: () => minaGraficos("historico") }, "Histórico por mes"), h("button", { title: "Gráfico adicional (solo en la aplicación)", onclick: () => minaGraficos("sesgo_std") }, "★ Sesgo de estándares"), h("span", { class: "espacio" }),
+      h("button", { onclick: () => minaGraficos("historico") }, "Histórico por mes"), h("button", { title: "Gráfico adicional (solo en la aplicación)", onclick: () => minaGraficos("sesgo_std") }, "★ Sesgo de estándares"),
+      h("button", { disabled: !clave, title: "Gráfico adicional (solo en la aplicación)", onclick: () => minaGraficos("cusum", clave) }, "★ CUSUM"),
+      h("button", { disabled: !clave, title: "Gráfico adicional (solo en la aplicación)", onclick: () => minaGraficos("lj", clave) }, "★ Levey-Jennings"), h("span", { class: "espacio" }),
       h("button", { onclick: minaParametrosEstandares }, "Parámetros de estándares…")),
     tarjeta("Resumen por estándar", tabla(t.Estandares, { clase: "baja" })),
     tarjeta("Resumen por analito", tabla(t["Estandares por Analito"], { clase: "alta" })),

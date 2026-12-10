@@ -122,6 +122,10 @@ def test_mina_lee_de_la_base_y_da_lo_mismo(api, tmp_path):
     esperado = calc.ResultadosQAQC(directo, dict(api._sesion.param.estandares)).reportes
     for k in esperado:
         pd.testing.assert_frame_equal(desde_base[k].reset_index(drop=True), esperado[k].reset_index(drop=True), check_dtype=False, obj=k)
+    k = ok(api.llamar("estado", []))["estandares"][0]["clave"]
+    for grupo, clave in (("cusum", k), ("lj", k), ("err_lab", "DP"), ("err_rel", "DP"), ("matriz", None), ("resumen", None)):
+        g = ok(api.llamar("graficos", [grupo, clave]))
+        assert g["graficos"] and g["titulo"].startswith("★"), grupo
     info = ok(api.llamar("info_base", []))
     assert info["importaciones"] == 2 and dict(info["tablas"])["datos_bd_leyes"] == 400
     # una version nueva del reporte reemplaza a la anterior sin volver a leer el resto

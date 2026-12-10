@@ -92,3 +92,23 @@ def test_archivos_reales():
     pdf = [f for f in os.listdir(ARCH) if f.lower().endswith(".pdf")]
     inf = dls.leer_pdf(os.path.join(ARCH, pdf[0]))
     assert dls.validar_codigos(dp.normalizar({}), meta["codigos"], [inf]) == []
+
+
+# ------------------------------------------------------------------ graficos informativos adicionales
+def test_graficos_informativos_nuevos_dibujan():
+    import matplotlib
+    matplotlib.use("Agg")
+    from matplotlib.figure import Figure
+
+    import nuevos_graficos as ng
+    rng = np.random.default_rng(1)
+    prec = pd.DataFrame({"prec": rng.random(20), "valor": rng.random(20) * 0.002, "limite": 0.009, "COD_LAB": "x"})
+    hist = pd.DataFrame({"BATCH": [1, 2, 3] * 2, "tipo": ["STD Bajo"] * 3 + ["STD Alto"] * 3, "pct": [99, 101, 100, 102, 98, 100]})
+    er = pd.DataFrame({"promedio": rng.random(20) + 0.1, "ER": rng.random(20) * 8})
+    serie = ng.serie_estandar(rng.normal(1, 0.05, 30))
+    assert list(serie.columns) == ["orden", "valor", "media", "sd", "a", "b", "c"] and len(serie) == 30
+    for f in (lambda fig: ng.precedente_blanco(fig, prec, "t", "%"), lambda fig: ng.historico_estandares(fig, hist, "t"),
+              lambda fig: ng.error_relativo(fig, er, "t", "%", ld=0.001, lpd=0.003), lambda fig: ng.cusum(fig, serie, "t"),
+              lambda fig: ng.levey_jennings(fig, serie, "t"), lambda fig: ng.error_por_batch(fig, pd.DataFrame({"BATCH": [1, 1, 2], "error": [True, False, False]}), "t", etiqueta="Reporte")):
+        f(Figure(figsize=(6, 4)))
+    ng.precedente_blanco(Figure(), prec.iloc[0:0], "vacío", "%")          # sin datos: mensaje, no error
