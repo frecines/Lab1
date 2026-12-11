@@ -207,19 +207,27 @@ def grafico_lpd(fig, er, e, p):
 
 
 def grafico_densidad_grupo(fig, df, grupo_col, grupo, nombre, iteracion=2, col="sg"):
-    """SG de las muestras de un solo grupo (alteracion o litologia), con media y bandas ±2SD/±3SD."""
+    """SG de las muestras de un grupo (alteracion o litologia) con media y bandas ±2SD/±3SD.
+    Las bandas son las que DECIDEN la exclusion de esa iteracion: 1.a iteracion = estadisticos de los datos originales;
+    2.a = estadisticos de las que sobrevivieron a la 1.a. En rojo, lo excluido en esa iteracion; en gris, lo excluido antes."""
     if eg.clasico():
         return clasicos.grafico_densidad_grupo(fig, df, grupo_col, grupo, nombre, iteracion, col)
     import dd_densidad as dd
     marc = dd.marcar_descartes(df, grupo_col, col, iteracion)
+    previa = dd.marcar_descartes(df, grupo_col, col, max(iteracion - 1, 0)).descartada if iteracion > 1 else pd.Series(False, index=marc.index)
+    marc = marc.assign(_previa=previa)
     s = marc[marc[grupo_col] == grupo].reset_index(drop=True)
-    resumen = dd.resumen_por_iteracion(df, grupo_col, col, iteracion).set_index("grupo")
-    if s.empty or grupo not in resumen.index:
+    base = dd.resumen_por_iteracion(df, grupo_col, col, max(iteracion - 1, 0)).set_index("grupo")       # estadisticos que fijan las bandas
+    final = dd.resumen_por_iteracion(df, grupo_col, col, iteracion).set_index("grupo")
+    if s.empty or grupo not in base.index:
         return _sin_datos(fig, nombre)
-    r = resumen.loc[grupo]
+    r = base.loc[grupo]
     ax = eg.preparar(fig)
     x = np.arange(1, len(s) + 1)
-    ok = ~s.descartada.values
+    excl = s.descartada.values
+    anter = s._previa.values.astype(bool)
+    nueva = excl & ~anter
+    ok = ~excl
     rotulos = [(r.Media, f"Media {r.Media:.3f}", eg.VERDE)]
     if pd.notna(r.SD):
         eg.banda(ax, r["-3SD"], r["+3SD"], eg.ROJO, 0.02)
@@ -230,15 +238,19 @@ def grafico_densidad_grupo(fig, df, grupo_col, grupo, nombre, iteracion=2, col="
                 rotulos.append((r[sg_ + k], ("+" if sg_ == "+" else "−") + k, c))
     ax.axhline(r.Media, color=eg.VERDE, linewidth=eg.lw(1.4), zorder=2)
     eg.puntos(ax, x[ok], s[col][ok], eg.AZUL)
-    if (~ok).any():
-        eg.puntos(ax, x[~ok], s[col][~ok], eg.ROJO, tam=48, zorder=4)
+    if anter.any():
+        ax.scatter(x[anter], s[col][anter], s=eg.s(40), marker="x", color=eg.SUAVE, linewidth=eg.lw(1.3), zorder=3)
+    if nueva.any():
+        eg.puntos(ax, x[nueva], s[col][nueva], eg.ROJO, tam=48, zorder=4)
     ax.margins(x=0.02)
     eg.etiquetas_sin_solape(ax, rotulos)
     ax.set_xlabel("Muestra")
     ax.set_ylabel("SG (g/cm³)")
-    eg.cabecera(fig, nombre, f"{len(s)} muestras · {int((~ok).sum())} descartadas",
-                [(f"N usado {int(r['N usado'])}", eg.SUAVE)])
-    eg.pie(fig, "Rojo: descartadas (fuera de ±3SD)")
+    detalle = f"{len(s)} muestras · {int(nueva.sum())} excluidas en esta iteración" + (f" · {int(anter.sum())} ya excluidas antes" if anter.any() else "")
+    eg.cabecera(fig, nombre, detalle, [(f"N usado {int(final.loc[grupo, 'N usado'])}", eg.SUAVE)])
+    pie = {0: "Datos originales (sin exclusiones)", 1: "Rojo: fuera de ±3SD de los datos originales (excluidas en la 1.ª iteración)",
+           2: "Bandas con las muestras que quedaron tras la 1.ª iteración · rojo: excluidas en la 2.ª · gris ✕: excluidas en la 1.ª"}[min(int(iteracion), 2)]
+    eg.pie(fig, pie)
 
 
 # ----------------------------------------------------------------- Round Robin

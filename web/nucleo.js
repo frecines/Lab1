@@ -358,7 +358,8 @@ const ICONO_PAGINA = { "Resumen": "libro", "Proyecto": "carpeta", "Entradas": "s
   "Resultados": "tabla", "Consultas": "buscar", "LPD": "diana", "Gráficos": "grafico", "Densidad": "frasco", "Round Robin": "recalcular", "Exportar": "excel",
   "Blancos": "frasco", "Duplicados": "grafico", "Estándares": "escudo", "Control externo": "cambiar", "Lab. secundario": "cambiar",
   "Ratio de inserción": "percent", "Informe y exportar": "word" };
-function montarModulo({ marca, sub, nombreProyecto, paginas, inicio = 0, accesos = [] }) {
+function montarModulo({ marca, sub, nombreProyecto, paginas, inicio = 0, accesos = [], alias = {} }) {
+  Modulo.alias = alias;
   Modulo.paginas = paginas; Modulo.actual = inicio; Modulo.marca = marca; Modulo.proyecto = nombreProyecto;
   const nav = h("nav", null, paginas.map((p, i) => h("a", { class: "nav-item", title: p.nombre, onclick: () => irA(i) }, icono(ICONO_PAGINA[p.nombre] || "tabla", 22), h("span", { class: "et" }, p.nombre))));
   const lateral = h("aside", { class: "lateral side" },
@@ -371,7 +372,21 @@ function montarModulo({ marca, sub, nombreProyecto, paginas, inicio = 0, accesos
   Modulo.cont = cont; Modulo.lateral = lateral; Modulo.titulo = titulo;
   return irA(inicio);
 }
-const irAPagina = (nombre) => irA(Modulo.paginas.findIndex((p) => p.nombre === nombre));
+const irAPagina = (nombre) => {
+  const a = (Modulo.alias || {})[nombre];          // nombres antiguos que ahora son pestañas de otra pagina
+  if (a) { if (a.alAplicar) a.alAplicar(); nombre = a.pagina; }
+  return irA(Modulo.paginas.findIndex((p) => p.nombre === nombre));
+};
+
+/* Pagina con pestañas: pestanas = [[nombre, render(contenedor)]]; recuerda la pestaña elegida por pagina */
+const _subpestana = {};
+function conPestanas(cont, clave, pestanas) {
+  if (!pestanas.some(([n]) => n === _subpestana[clave])) _subpestana[clave] = pestanas[0][0];
+  const barra = h("div", { class: "tabs subtabs" }, pestanas.map(([n]) => h("button", { class: n === _subpestana[clave] ? "sel" : "", onclick: () => { _subpestana[clave] = n; refrescar(); } }, n)));
+  const sub = h("div", { class: "subpag" });
+  anadir(cont, barra, sub);
+  return pestanas.find(([n]) => n === _subpestana[clave])[1](sub);
+}
 const cambiarProyecto = () => window.mostrarInicio();
 async function irA(i) {
   Modulo.actual = i;
@@ -405,23 +420,6 @@ const campo = (etiqueta, el) => [h("label", null, etiqueta), el];
 const tarjeta = (titulo, ...cont) => h("div", { class: "tarjeta" }, titulo ? h("h2", null, titulo) : null, ...cont);
 const nombreArchivo = (r) => (r || "").split(/[\\/]/).pop();
 async function abrirRuta(r) { await hacer("", () => api("abrir_ruta", r)); }
-
-
-/* Manual de las consultas: introduccion y ejemplos. ejemplos: [{clave, uso, ejemplo}]; alProbar(clave) abre esa consulta. */
-function manualConsultas(lista, ejemplos, alProbar) {
-  const filas = ejemplos.map((e) => {
-    const c = lista.find((x) => x.clave === e.clave);
-    if (!c) return null;
-    return h("tr", null, h("td", null, h("b", null, c.titulo)), h("td", null, e.uso), h("td", null, h("i", null, e.ejemplo)),
-      h("td", null, h("button", { class: "chico", onclick: () => alProbar(e.clave) }, "Probar")));
-  }).filter(Boolean);
-  return h("details", { class: "explica", open: !localStorage.getItem("qaqc_manual_consultas") },
-    h("summary", { onclick: () => { try { localStorage.setItem("qaqc_manual_consultas", "1"); } catch (e) { /* sin almacenamiento */ } } }, "ℹ Cómo usar las consultas (introducción y ejemplos)"),
-    h("p", null, "Una consulta es una lista ya preparada sobre sus resultados: responde una pregunta concreta de control de calidad (por ejemplo, «¿qué blancos fallaron?») en una tabla que puede ordenar, revisar y exportar a Excel para enviarla al laboratorio o adjuntarla a un informe."),
-    h("ol", null, h("li", null, "Elija la consulta en la lista."), h("li", null, "Ajuste el elemento (si la consulta lo permite) y, si corresponde, la versión (con cambios u original) o los batches."),
-      h("li", null, "Presione «Consultar» para verla en pantalla (se muestran hasta 500 filas) y «Exportar a Excel…» para guardar todas las filas.")),
-    h("div", { class: "tabla" }, h("table", null, h("thead", null, h("tr", null, ["Consulta", "Para qué sirve", "Ejemplo de uso", ""].map((c) => h("th", null, c)))), h("tbody", null, filas))));
-}
 
 
 /* Consulta SQL libre sobre la base de datos del proyecto (solo lectura). ejemplos: [[titulo, sql]] */

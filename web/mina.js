@@ -382,15 +382,6 @@ async function minaConsultas(cont) {
       const r = await hacer("Exportando…", () => llamar("consulta_exportar", q.clave, ruta, q.elem));
       if (r) aviso(`Exportado (${r.filas} filas): ${r.ruta}`, "ok", 8000);
     } }, "Exportar a Excel…")), h("p", { class: "nota" }, info.descripcion),
-    manualConsultas(lista, [
-      { clave: "blancos_fallidos", uso: "Blancos fino y grueso que superan el máximo aceptado.", ejemplo: "Un blanco con Cu muy alto: revisar el arrastre de la muestra precedente." },
-      { clave: "duplicados_error", uso: "Pares fuera de la hipérbola con su error relativo.", ejemplo: "Enviar al laboratorio los duplicados de pulpa con error para reanálisis." },
-      { clave: "duplicados_mayor", uso: "Los 30 duplicados más dispares aunque estén dentro del límite.", ejemplo: "Anticipar duplicados que están cerca del límite." },
-      { clave: "estandares_fuera", uso: "Estándares fuera de ±3DE o sospechosos (±2DE).", ejemplo: "Ver qué estándares fallaron en un elemento." },
-      { clave: "conteo_controles", uso: "Cuántas muestras de cada control hay en el rango.", ejemplo: "Confirmar que se insertó la cantidad de controles prevista." },
-      { clave: "error_mes", uso: "Tasa de error de cada control por mes.", ejemplo: "Ver en qué mes empeoró la precisión del Cu." },
-      { clave: "leyes_altas", uso: "Las 30 muestras con mayor ley.", ejemplo: "Revisar leyes anómalas antes de reportarlas." }],
-      (clave) => { q.clave = clave; refrescar(); }),
     barraSQL([
       ["Archivos importados", "SELECT tipo, nombre, filas, importado_en FROM archivos WHERE activo = 1 ORDER BY id DESC"],
       ["Leyes más altas de Cu", "SELECT SAMPLE_ID, LAB_REPORT, CU FROM datos_bd_leyes ORDER BY CU DESC LIMIT 20"],
