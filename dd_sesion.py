@@ -39,20 +39,25 @@ ENTRADAS = {   # tipo -> (titulo, ayuda, extensiones, varios, paso, obligatorio)
               "varios archivos a la vez o una carpeta completa. Acepta CSV, TXT, Excel (XLSX, XLS); el separador se detecta "
               "solo o se indica en Parámetros. Las entregas de reanálisis, los resúmenes y los subjobs se guardan pero no se usan.",
               "tabla", True, 2, True),
-    "Densidad": ("Datos de densidad", "Opcional: el Excel maestro con las densidades medidas (hoja DENS). Para actualizarlo con "
-                 "nuevas mediciones usa «Actualizar densidad…»: reemplaza el anterior (queda guardado en _quitados). Las leyendas "
-                 "de alteración y litología ya vienen incluidas y se editan en la página Densidad.", "excel", False, 3, False),
+    "DensMatriz": ("Densidad: matriz de muestras", "Es la base de la densidad: el Excel con una fila por muestra de densidad, con su sondaje "
+                   "(HOLE_NUMBER), código de muestra (SAMPLE_NUMBER), tramo (depth_from, depth_to), litología (rock_type_code) y alteración "
+                   "(alteracion_ensy). Si hay una versión nueva, agrégala: se usa la más reciente.", "excel", False, 3, False),
+    "DensResultados": ("Densidad: resultados del laboratorio", "Los CSV del laboratorio con el peso específico (SpG), una entrega por "
+                       "archivo: elige varios a la vez. Se unen a la matriz por el código de muestra; los REP y STD del laboratorio no se usan.",
+                       "tabla", True, 4, False),
+    "Densidad": ("Densidad (formato anterior)", "Opcional y solo si no tiene la matriz: el Excel maestro antiguo con las densidades medidas "
+                 "(hoja DENS). Si carga la matriz de muestras, ese flujo reemplaza a este.", "excel", False, 5, False),
     "RoundRobin": ("Round Robin", "Opcional: el Excel con los resultados interlaboratorio de los estándares (consenso por "
-                   "estándar y elemento).", "excel", False, 4, False),
+                   "estándar y elemento).", "excel", False, 6, False),
     "LabSec_Batch": ("Batch del laboratorio secundario", "Opcional (control del laboratorio secundario): el Excel BATCH_LAB_SEC que une el "
                      "código de muestra del laboratorio primario (MUESTRA LAB2) con el del laboratorio secundario (COD_LAB_SEC) e indica "
-                     "qué es cada muestra (ASSAY, duplicado, estándar, blanco).", "excel", False, 5, False),
+                     "qué es cada muestra (ASSAY, duplicado, estándar, blanco).", "excel", False, 7, False),
     "LabSec_Resultados": ("Resultados del laboratorio secundario", "Opcional: los Excel que entrega el laboratorio secundario "
                           "(XLSX o XLS; si llegan en los dos formatos se usa uno solo). Traen los códigos de servicio, los analitos y las leyes.",
-                          "excel", True, 6, False),
+                          "excel", True, 8, False),
     "LabSec_Informe": ("Informe de ensayo del laboratorio secundario (PDF)", "Opcional: el informe firmado del laboratorio secundario. "
                        "De su última tabla se leen el método de ensayo y los códigos de servicio; si alguno no está en la lista validada "
-                       "(Parámetros → Laboratorio secundario) se muestra una advertencia.", "pdf", True, 7, False),
+                       "(Parámetros → Laboratorio secundario) se muestra una advertencia.", "pdf", True, 9, False),
 }
 ETIQUETA_COLUMNA = {"BATCH": "N° de batch", "HOLE": "Sondaje", "FROM": "Desde (m)", "TO": "Hasta (m)",
                     "COD_MINA": "Código de mina", "QC": "Tipo de muestra (QC)", "COD_LAB": "Código de laboratorio"}
@@ -100,7 +105,7 @@ class Diamantina:
                 "abrir_ruta_proyecto", "abrir_entradas", "lpd_datos", "lpd_guardar", "informe_datos", "informe", "conteo_entradas", "informe_batches", "densidad_actualizar", "leyendas", "leyendas_guardar", "leyendas_importar",
                 "leyendas_plantilla", "leyendas_restablecer", "info_base", "config_exportar", "config_vista", "config_aplicar",
                 "consultas", "consulta", "consulta_exportar", "elementos",
-                "sql_ejecutar", "sql_esquema", "sql_exportar", "labsec_estado", "labsec_grafico", "labsec_exportar", "labsec_codigos_pdf", "labsec_agregar_codigos", "seleccion_estado", "seleccion_aplicar")
+                "sql_ejecutar", "sql_esquema", "sql_exportar", "densidad_detalle", "densidad_grafico_grupo", "densidad_exportar", "exportar_base_unida", "exportar_densidad_unida", "exportar_resumen_qaqc", "resumen_qaqc", "labsec_estado", "labsec_grafico", "labsec_exportar", "labsec_codigos_pdf", "labsec_agregar_codigos", "seleccion_estado", "seleccion_aplicar")
 
     def __init__(self, proyecto, ajustes=None):
         self.estado_ = dd_estado.Estado(proyecto)
@@ -685,16 +690,124 @@ class Diamantina:
     def densidad(self, grupo="Alteración", iteracion=2):
         est = self.e
         if not est.densidad:
-            return {"vacio": True, "info": "Agregue el Excel de densidad (hoja DENS) en Entradas para ver este módulo."}
+            return {"vacio": True, "info": "Importe la matriz de muestras de densidad y los resultados del laboratorio (CSV) en Entradas para ver este módulo."}
         d = est.dens_para("alter" if grupo == "Alteración" else "lito", int(iteracion))
         dd = est.densidad
-        info = (f"{dd['archivo']}: {len(dd['usadas'])} muestras de «{est.p['DENS']['proyecto']}» con SpG, finalizadas "
-                f"hasta {est.p['DENS']['corte']}; {len(dd['excluidas'])} posteriores al corte quedan fuera.")
+        if dd.get("origen") == "matriz":
+            info = (f"{dd['archivo']}: {len(dd['matriz'])} muestras en la matriz; {len(dd['usadas'])} con resultado del laboratorio "
+                    f"({dd['n_entregas']} entregas); {len(dd['excluidas'])} sin resultado aún.")
+        else:
+            info = (f"{dd['archivo']}: {len(dd['usadas'])} muestras de «{est.p['DENS']['proyecto']}» con SpG, finalizadas "
+                    f"hasta {est.p['DENS']['corte']}; {len(dd['excluidas'])} posteriores al corte quedan fuera.")
         if d is None:
             return {"vacio": True, "info": info}
         fig = wu.figura_web(functools.partial(dd_plots.grafico_densidad, df=d["df"], grupo_col=d["grupo_col"],
                                               nombres=d["nombres"], iteracion=d["iteracion"]), (11, 5.5))
         return wu.limpiar(dict(fig, vacio=False, info=info, tabla=wu.a_tabla(d["resumen"], 4, semaforo=False)))
+
+    # ---------------------------------------------------- densidad: detalle por iteracion, graficos y exportaciones
+    def _dens(self, grupo):
+        est = self.e
+        if not est.densidad:
+            raise ValueError("Importe la matriz de muestras de densidad y los resultados del laboratorio primero.")
+        col = "alter" if grupo in ("Alteración", "alter") else "lito"
+        d = est.dens_para(col, 2)
+        if d is None:
+            raise ValueError("No hay muestras de densidad con resultado para ese agrupamiento.")
+        return col, d
+
+    def densidad_detalle(self, grupo="Alteración"):
+        """Tabla de muestras excluidas (iteracion 1 y 2) y lista de grupos para los graficos por alteracion."""
+        import dd_densidad as dens
+        col, d = self._dens(grupo)
+        det = dens.estado_iteraciones(d["df"], col)
+        exc = det[det.Estado != "Válido"].sort_values([col, "Estado", "SAMPLE_NUMBER"])
+        nombres = d["nombres"]
+        tabla = pd.DataFrame({"Código": exc[col].values, "Descripción": exc[col].map(nombres).fillna("").values, "Sondaje": exc.HOLE_NUMBER.values,
+                              "Muestra": exc.SAMPLE_NUMBER.values, "SG": exc.sg.values, "Estado": exc.Estado.values})
+        grupos = [[int(g), nombres.get(g, "")] for g in sorted(d["df"][col].unique())]
+        return wu.limpiar({"excluidas": wu.a_tabla(tabla, 3, semaforo=False) if len(tabla) else None, "n_excluidas": len(tabla),
+                           "grupos": grupos, "resumen": {it: wu.a_tabla(dens.resumen_por_iteracion(d["df"], col, iteracion=it).assign(
+                               Descripción=lambda x: x.grupo.map(nombres).fillna("")), 4, semaforo=False) for it in (0, 1, 2)}})
+
+    def densidad_grafico_grupo(self, grupo, codigo, iteracion=2, vista=None):
+        col, d = self._dens(grupo)
+        nombre = d["nombres"].get(int(codigo), str(codigo))
+        f = functools.partial(dd_plots.grafico_densidad_grupo, df=d["df"], grupo_col=col, grupo=int(codigo), nombre=nombre, iteracion=int(iteracion))
+        return dict(wu.figura_web(f, (11, 5.2), vista=vista, batch_de=None), nombre=nombre, vacio=False)
+
+    def densidad_exportar(self, ruta, grupo="Alteración"):
+        """Excel con el formato de Densidad_D1_SG_alter.xlsx (Resumen Estadístico + Datos Detalle)."""
+        import dd_densidad as dens
+        col, d = self._dens(grupo)
+        dens.exportar_excel_referencia(ruta, d["df"], col, nombres=d["nombres"], nombre_grupo="Alteración" if col == "alter" else "Litología")
+        self.proyecto.registrar("Exportacion", f"Densidad {ruta}")
+        return {"ruta": ruta, "muestras": len(d["df"])}
+
+    # ---------------------------------------------------- consultas: base de datos unida y resumen QAQC
+    def _filtrar_batches(self, df, batches):
+        if batches is None or "BATCH" not in df:
+            return df
+        return df[pd.to_numeric(df.BATCH, errors="coerce").isin({int(x) for x in batches})]
+
+    def _estado_total_o_batches(self, batches):
+        """Resultado de TODO el proyecto (sin el alcance de Parametros) o solo de los batches elegidos."""
+        est = self.e
+        if est.batch is None or est.leyes is None:
+            raise ValueError("Cargue el batch y las leyes primero.")
+        if batches:
+            est2, sel = self._estado_para_batches(batches)
+            return est2.res, sel
+        lotes = pd.to_numeric(est.batch.BATCH, errors="coerce").dropna()
+        p2 = dict(est.p, batch_desde=int(lotes.min()), batch_hasta=int(lotes.max()))
+        return dc.Resultado(est.batch, est.leyes, est.bit, p2), None
+
+    def exportar_base_unida(self, ruta, batches=None, version="Con cambios"):
+        """Base de datos unida (batch + tipo de control + leyes del laboratorio) de todo el proyecto o de los batches elegidos."""
+        res, _ = self._estado_total_o_batches(batches)
+        tabla = dx.tabla_maestra(res.datos(version != "Original"))
+        tabla.to_excel(ruta, index=False)
+        self.proyecto.registrar("Exportacion", f"Base unida ({len(tabla)} filas): {ruta}")
+        return {"ruta": ruta, "filas": len(tabla)}
+
+    def exportar_densidad_unida(self, ruta, batches=None):
+        """Densidad unida: matriz + resultado del laboratorio + estado en cada iteracion (opcional: solo los sondajes de los batches elegidos)."""
+        import dd_densidad as dens
+        est = self.e
+        if not est.densidad:
+            raise ValueError("No hay datos de densidad cargados.")
+        col, d = self._dens("Alteración")
+        det = dens.estado_iteraciones(d["df"], "alter")
+        if batches is not None and est.batch is not None:
+            b = est.batch[pd.to_numeric(est.batch.BATCH, errors="coerce").isin({int(x) for x in batches})]
+            det = det[det.HOLE_NUMBER.isin(set(b.HOLE_NUMBER.astype(str)))]
+        det = det.assign(Alteración_nombre=det["alter"].map(d["nombres"]).fillna(""))
+        cols = [c for c in ("HOLE_NUMBER", "SAMPLE_NUMBER", "depth_from", "depth_to", "peso_campo", "lito", "alter", "Alteración_nombre", "WGHT", "SpG", "LabjobNo",
+                            "FIN_LAB", "SG_iter1", "SG_iter2", "Estado") if c in det]
+        det[cols].to_excel(ruta, index=False)
+        self.proyecto.registrar("Exportacion", f"Densidad unida ({len(det)} filas): {ruta}")
+        return {"ruta": ruta, "filas": len(det)}
+
+    def resumen_qaqc(self, version="Con cambios", batches=None):
+        """Vista previa del Resumen QAQC (las mismas secciones del Excel); cada fila de precision, exactitud y contaminacion lleva su grafico."""
+        res, sel = self._estado_total_o_batches(batches) if batches else (self.e.res, None)
+        if res is None:
+            raise ValueError("Cargue el batch y las leyes primero.")
+        con = version != "Original"
+        lotes = sorted(int(x) for x in pd.to_numeric(res.m_original.BATCH, errors="coerce").dropna().unique())
+        return wu.limpiar({"titulo": "Resumen QAQC — " + ("Data con cambios (bitácora aplicada)" if con else "Data Original (sin cambios)"),
+                           "alcance": f"{len(lotes)} batches ({dd_informe.rango_texto(pd.Series(lotes))}) · {self.e.texto_seleccion()}" if not sel else f"Batches {dd_informe.rango_texto(pd.Series(sel))}",
+                           "bloques": dx.bloques_resumen_qaqc(res, con, dict(self.e.manual))})
+
+    def exportar_resumen_qaqc(self, ruta, version="Con cambios", batches=None):
+        """Resumen QAQC en una hoja (ratio de insercion, precision, exactitud, contaminacion, LD/LPD), como Resumen_QAQC_original.xlsx."""
+        res, sel = self._estado_total_o_batches(batches) if batches else (self.e.res, None)       # la misma base que la vista previa
+        if res is None:
+            raise ValueError("Cargue el batch y las leyes primero.")
+        extra = f" · batches {dd_informe.rango_texto(pd.Series(sel))}" if sel else f" · {self.e.texto_seleccion()}"
+        dx.exportar_resumen_qaqc(ruta, res, version != "Original", dict(self.e.manual), extra)
+        self.proyecto.registrar("Exportacion", f"Resumen QAQC: {ruta}")
+        return {"ruta": ruta}
 
     def rr(self, estandar=None, elemento="Cu"):
         rr = self.e.rr

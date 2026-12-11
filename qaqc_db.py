@@ -212,7 +212,7 @@ class BaseDatos:
         """Quita un archivo de la base (sus datos se borran; queda el registro en el historial)."""
         with self._escritura() as con:
             ids = self._desactivar(con, "tipo=? AND nombre=?", (tipo, nombre))
-            if ids and tipo.lower() not in ("leyes", "labsec_resultados", "labsec_informe"):
+            if ids and tipo.lower() not in ("leyes", "labsec_resultados", "labsec_informe", "densresultados"):
                 self._vaciar_tablas(con, tipo)
             self._historial(con, tipo, nombre, "quitado")
         return bool(ids)
@@ -309,7 +309,7 @@ class BaseDatos:
         """Una entrega del laboratorio (CSV/Excel ya leido). Si ya habia una con el mismo nombre se reemplaza.
         Solo las entregas de clase 'leyes' guardan los valores; las demas (reanalisis, resumenes) quedan registradas."""
         df = df.reset_index(drop=True)
-        n8 = int(df["COD_LAB"].astype(str).str.fullmatch(r"\d{8}").sum()) if len(df) else 0
+        n8 = int(df["COD_LAB"].astype(str).str.fullmatch(r"\d{8}").sum()) if len(df) and tipo != "DensResultados" else len(df)
         with self._escritura() as con:
             self._desactivar(con, "tipo=? AND nombre=?", (tipo, nombre))
             cur = con.execute("INSERT INTO archivos(tipo, nombre, hash, bytes, filas, clase, meta, importado_en, usuario, equipo, activo) "

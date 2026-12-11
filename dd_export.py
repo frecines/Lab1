@@ -151,3 +151,71 @@ def exportar_excel(hojas, ruta):
                 hoja.set_column(j, j, min(ancho, 45))
             hoja.freeze_panes(1, 0)
     return ruta
+
+
+def bloques_resumen_qaqc(res, con_cambios, manual=None):
+    """Secciones del Resumen QAQC (las del Excel de referencia): [{titulo, cabecera, filas, destinos}].
+    `destinos[i]` = {cat, tipo, elem} del grafico al que lleva la fila (o None)."""
+    manual = manual or {}
+    t = res.tablas(con_cambios)
+    m = res.datos(con_cambios)
+    pct = lambda v: "" if pd.isna(v) else f"{v:.2f}%"      # noqa: E731
+    etq = lambda e: f"{e} {dp.UNIDAD.get(e, '%')}".replace("g/t", "g/ton")      # noqa: E731
+    nombres = {dp.T_DC: "Duplicado de Campo", dp.T_DG: "Duplicado Grueso", dp.T_DP: "Duplicado de Pulpa"}
+    bloques = [{"titulo": "Ratio de inserción por cada tipo de control", "cabecera": ["Tipo de Control", "N° Muestras", "RI (%)"],
+                "previas": [["Total Muestras:", int(len(m))]],
+                "filas": [[r[0], int(r[1]), pct(r[2])] for r in t["T2_RatioInsercion"].itertuples(index=False)], "destinos": None}]
+    t3 = t["T3_Precision"]
+    bloques.append({"titulo": "Resultados de Precisión", "cabecera": ["Tipo de Control", "Variable", "N° Muestras", "Muestras Fallidas", "% TE", "Precisión"],
+                    "filas": [[nombres.get(r.control, r.control) if k == 0 or t3.control.iloc[k - 1] != r.control else "", etq(r.elem), int(r.N), int(r.fallas), pct(r.TE), r.clase]
+                              for k, r in enumerate(t3.itertuples(index=False))],
+                    "destinos": [{"cat": "Duplicados", "tipo": dp.TIPOS_DUP.index(r.control) if r.control in dp.TIPOS_DUP else 0, "elem": r.elem} for r in t3.itertuples(index=False)]})
+    t4 = t["T4_Exactitud"]
+    nom_std = {"CHNB": "STD Bajo", "CHNM": "STD Medio", "CHNA": "STD Alto"}
+    idx_std = {"CHNB": 0, "CHNM": 1, "CHNA": 2}
+    bloques.append({"titulo": "Resultados de Exactitud", "cabecera": ["Elemento", "Nombre STD", "Mejor Valor", "Media", "N° Muestra", "MFC", "Sesgo (%)", "CV (%)", "Clase",
+                                                                      "Estado de certificado", "Round Robin"],
+                    "filas": [[etq(r.elem) if k == 0 or t4.elem.iloc[k - 1] != r.elem else "", nom_std.get(str(r.std)[:4], r.std), r.BV, r.media, int(r.N), int(r.MFC),
+                               round(float(r.sesgo), 2), round(float(r.CV), 2), r.clase,
+                               manual.get("certificado", {}).get(f"{r.std}|{r.elem}", ""), manual.get("rr", {}).get(f"{r.std}|{r.elem}", "")]
+                              for k, r in enumerate(t4.itertuples(index=False))],
+                    "destinos": [{"cat": "Estándares", "tipo": idx_std.get(str(r.std)[:4], 0), "elem": r.elem} for r in t4.itertuples(index=False)]})
+    t5 = t["T5_Contaminacion"]
+    bloques.append({"titulo": "Resultado de Contaminación", "cabecera": ["Control", "Elemento", "N° Muestras", "Fallos", "% TE", "Clase"],
+                    "filas": [[r.control if k == 0 or t5.control.iloc[k - 1] != r.control else "", etq(r.elem), int(r.N), int(r.fallos), pct(r.TE), r.clase]
+                              for k, r in enumerate(t5.itertuples(index=False))],
+                    "destinos": [{"cat": "Blancos", "tipo": dp.TIPOS_BLANCO.index(r.control) if r.control in dp.TIPOS_BLANCO else 0, "elem": r.elem} for r in t5.itertuples(index=False)]})
+    bloques.append({"titulo": "Límite de Detección (LD) y Límite Práctico de Detección (LPD)", "cabecera": ["Elemento", "LD", "LPD"],
+                    "filas": [[etq(r.Elemento), r.LD, r.LPD] for r in t["T6_LD_LPD"].itertuples(index=False)], "destinos": None})
+    return bloques
+
+
+def exportar_resumen_qaqc(ruta, res, con_cambios, manual=None, titulo_extra=""):
+    """Una hoja «Resumen QAQC» con el formato de Resumen_QAQC_original.xlsx (data original o con los cambios de la bitacora)."""
+    with pd.ExcelWriter(ruta, engine="xlsxwriter") as w:
+        wb = w.book
+        ws = wb.add_worksheet("Resumen QAQC")
+        w.sheets["Resumen QAQC"] = ws
+        gran = wb.add_format({"bold": True, "font_size": 14})
+        sec = wb.add_format({"bold": True, "font_size": 11})
+        cab = wb.add_format({"bold": True, "bg_color": "#E5E7EB", "border": 1, "align": "center"})
+        cel = wb.add_format({"border": 1})
+        ws.write(0, 0, "Resumen QAQC — " + ("Data con cambios (bitácora aplicada)" if con_cambios else "Data Original (sin cambios)") + titulo_extra, gran)
+        fila = 2
+        for b in bloques_resumen_qaqc(res, con_cambios, manual):
+            ws.write(fila, 0, b["titulo"], sec)
+            fila += 1
+            for pv in b.get("previas", []):
+                for j, v in enumerate(pv):
+                    ws.write(fila, j, v, cel)
+                fila += 1
+            for j, v in enumerate(b["cabecera"]):
+                ws.write(fila, j, v, cab)
+            fila += 1
+            for f in b["filas"]:
+                for j, v in enumerate(f):
+                    ws.write(fila, j, "" if v is None or (isinstance(v, float) and pd.isna(v)) else v, cel)
+                fila += 1
+            fila += 1
+        ws.set_column(0, 0, 34); ws.set_column(1, 10, 16)
+    return ruta

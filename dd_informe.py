@@ -689,7 +689,7 @@ def generar(ruta, est, datos, incluir_graficos=True, incluir_anexo=True, avance=
         dd = est.densidad
         metodo = str(datos.get("metodo_densidad", "")).strip() or "parafina"
         inf.p("texto", f"Para el análisis del peso específico se usó el método de {metodo}. Se analizaron {len(dd['usadas'])} muestras en el "
-                       f"laboratorio {lab} hasta el {fecha_corta_iso(p['DENS']['corte'])}.")
+                       f"laboratorio {lab} hasta el {_fecha_dens(dd, p)}.")
         if incluir_graficos:
             gd = dx.Grafico("Densidad", "SG", (11, 5.5), lambda fig: dd_plots.grafico_densidad(
                 fig, dens["df"], dens["grupo_col"], dens["nombres"], dens["iteracion"]))
@@ -844,6 +844,14 @@ def fecha_corta_iso(texto):
         return datetime.strptime(str(texto), "%Y-%m-%d").strftime("%d/%m/%Y")
     except ValueError:
         return str(texto)
+
+
+def _fecha_dens(dd, p):
+    """Fecha de cierre de la densidad: la ultima finalizacion del laboratorio de las muestras usadas (o la fecha de corte del flujo anterior)."""
+    u = dd["usadas"]
+    if "FIN_LAB" in u and u.FIN_LAB.notna().any():
+        return pd.to_datetime(u.FIN_LAB.max()).strftime("%d/%m/%Y")
+    return fecha_corta_iso(p["DENS"]["corte"])
 
 
 def _seccion_labsec(inf, est, c, incluir_graficos, avance, hecho, total_fig):

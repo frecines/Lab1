@@ -257,9 +257,9 @@ def test_recorrido_inicial_se_recuerda(api, tmp_path):
     ok(api.tour_marcar("diamantina", True))
     assert ok(api.tour_visto("diamantina")) is True and ok(api.tour_visto("mina")) is False
     ok(api.crear_proyecto("diamantina", str(tmp_path), "G1"))
-    assert ok(api.llamar("conteo_entradas", [])) == {"Batch": 0, "Leyes": 0, "Densidad": 0, "RoundRobin": 0, "LabSec_Batch": 0, "LabSec_Resultados": 0, "LabSec_Informe": 0}
+    assert ok(api.llamar("conteo_entradas", [])) == {"Batch": 0, "Leyes": 0, "Densidad": 0, "RoundRobin": 0, "DensMatriz": 0, "DensResultados": 0, "LabSec_Batch": 0, "LabSec_Resultados": 0, "LabSec_Informe": 0}
     pasos = ok(api.llamar("entradas", []))["tipos"]
-    assert [(t["paso"], t["obligatorio"]) for t in pasos.values()] == [(1, True), (2, True), (3, False), (4, False), (5, False), (6, False), (7, False)]
+    assert [(t["paso"], t["obligatorio"]) for t in pasos.values()] == [(1, True), (2, True), (3, False), (4, False), (5, False), (6, False), (7, False), (8, False), (9, False)]
     assert not any(".xlsx" in t["ayuda"] or "PELIM" in t["ayuda"] or "ALL_DATA" in t["ayuda"] for t in pasos.values())
 
 

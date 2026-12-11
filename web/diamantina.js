@@ -40,7 +40,7 @@ function montarDiamantina(info) {
     paginas: [
       { nombre: "Proyecto", render: ddProyecto }, { nombre: "Entradas", render: ddEntradas },
       { nombre: "Parámetros", render: ddParametros }, { nombre: "Datos", render: ddDatos },
-      { nombre: "Ajustes", render: ddAjustes }, { nombre: "Resultados", render: ddResultados }, { nombre: "Consultas", render: ddConsultas },
+      { nombre: "Ajustes", render: ddAjustes }, { nombre: "Resumen", render: ddResumenQAQC }, { nombre: "Resultados", render: ddResultados }, { nombre: "Consultas", render: ddConsultas },
       { nombre: "LPD", render: ddLPD }, { nombre: "Gráficos", render: ddGraficos }, { nombre: "Densidad", render: ddDensidad },
       { nombre: "Round Robin", render: ddRoundRobin }, { nombre: "Lab. secundario", render: ddLabSec }, { nombre: "Exportar", render: ddExportar }],
   });
@@ -424,6 +424,32 @@ async function ddGraficos(cont) {
   pintar();
 }
 
+/* ------------------------------------------------------------ resumen QAQC (vista previa y exportacion) */
+async function ddResumenQAQC(cont) {
+  const q = DD.resumen = DD.resumen || { ver: true };
+  const R = await hacer("Calculando el resumen…", () => llamar("resumen_qaqc", q.ver ? "Con cambios" : "Original"));
+  anadir(cont, h("h1", null, "Resumen QAQC"), h("p", { class: "sub" }, "Vista previa del resumen que se exporta a Excel: ratio de inserción, precisión, exactitud, contaminación y límites. Haga clic en una fila para ir al gráfico de ese control y elemento."));
+  if (!R) return;
+  anadir(cont, h("div", { class: "fila" }, "Versión", selectorDe([[1, "Con cambios (bitácora aplicada)"], [0, "Original (sin cambios)"]], q.ver ? 1 : 0, (v) => { q.ver = v === "1"; refrescar(); }),
+    h("span", { class: "espacio" }),
+    h("button", { class: "pri", onclick: async () => {
+      const ruta = await hacer("", () => api("dialogo_guardar", q.ver ? "Resumen_QAQC.xlsx" : "Resumen_QAQC_original.xlsx", "excel")); if (!ruta) return;
+      const r = await hacer("Creando el resumen…", () => llamar("exportar_resumen_qaqc", ruta, q.ver ? "Con cambios" : "Original", null)); if (r) aviso("Resumen creado: " + r.ruta, "ok", 9000);
+    } }, "Exportar a Excel…")), h("p", { class: "nota" }, `${R.titulo} · ${R.alcance}`));
+  const irAlGrafico = (d) => { Object.assign(DD.graf, { cat: d.cat, tipo: d.tipo, elem: d.elem }); irAPagina("Gráficos"); };
+  const claseDe = (v) => ({ Excelente: "baja", Aceptable: "baja", Marginal: "media", Cuestionable: "media", Pobre: "alta", Inaceptable: "alta" })[v] || "";
+  R.bloques.forEach((b) => {
+    const filas = b.filas.map((f, i) => {
+      const d = b.destinos ? b.destinos[i] : null;
+      return h("tr", { class: d ? "fila-link" : "", title: d ? "Clic: ver el gráfico" : "", onclick: d ? () => irAlGrafico(d) : null },
+        f.map((v, j) => h("td", { class: (typeof v === "number" ? "n " : "") + (b.cabecera[j] && /Clase|Precisión/.test(b.cabecera[j]) ? "c-" + claseDe(v) : "") }, v === null || v === undefined ? "" : (typeof v === "number" && !Number.isInteger(v) ? String(+v.toPrecision(5)) : String(v)))));
+    });
+    anadir(cont, tarjeta(b.titulo, h("div", null,
+      (b.previas || []).map((p) => h("p", { class: "nota", style: { margin: "0 0 4px" } }, p.join(" "))),
+      h("div", { class: "tabla" }, h("table", null, h("thead", null, h("tr", null, b.cabecera.map((c) => h("th", null, c)))), h("tbody", null, filas))))));
+  });
+}
+
 /* ------------------------------------------------------------ laboratorio secundario */
 async function ddLabSec(cont) {
   cont.className = "pagina";
@@ -477,7 +503,41 @@ async function ddDensidad(cont) {
     h("div", { class: "fila" }, "Agrupar por", selectorDe(["Alteración", "Litología"], q.grupo, (v) => { q.grupo = v; refrescar(); }),
       "Depuración", selectorDe([[0, "Original"], [1, "1.ª iteración"], [2, "2.ª iteración (informe)"]], q.it, (v) => { q.it = +v; refrescar(); })));
   if (!r.vacio) anadir(cont, h("div", { style: { textAlign: "center", marginBottom: "14px" } }, imagenInteractiva(r)), tabla(r.tabla, { clase: "alta" }));
+  if (!r.vacio) await ddDensidadDetalle(cont, q);
   await ddLeyendas(cont);
+}
+
+/* Densidad: iteraciones a ±3SD, muestras excluidas, grafico por alteracion y exportacion al formato de referencia */
+async function ddDensidadDetalle(cont, q) {
+  let D;
+  try { D = await llamar("densidad_detalle", q.grupo); } catch (e) { return; }
+  const g = DD.densg = DD.densg || { codigo: null, it: 1 };
+  if (!D.grupos.some(([c]) => c === g.codigo)) g.codigo = D.grupos[0][0];
+  const area = h("div", { class: "imagen-cont" });
+  async function pintar() {
+    const r = await hacer("Dibujando…", () => llamar("densidad_grafico_grupo", q.grupo, g.codigo, g.it, DD.vista));
+    if (!r) return;
+    vaciar(area).append(visorAvanzado(r, DD.vista, pintar));
+  }
+  const modos = [[0, "Resumen — datos originales"], [1, "Resumen — 1.ª iteración"], [2, "Resumen — 2.ª iteración"]];
+  let itTabla = 2;
+  const cajaTabla = h("div");
+  const pintarTabla = () => vaciar(cajaTabla).append(tabla(D.resumen[itTabla], { clase: "alta" }));
+  pintarTabla();
+  anadir(cont,
+    tarjeta("Iteraciones a ±3SD", h("div", null,
+      h("p", { class: "nota" }, "1.ª iteración: se excluyen las muestras fuera de media ± 3SD de los datos originales de cada grupo. 2.ª iteración: se recalculan la media y la SD con las que quedaron y se vuelven a excluir las que exceden ± 3SD. «Descartados» es acumulado."),
+      h("div", { class: "fila" }, "Ver", selectorDe(modos, itTabla, (v) => { itTabla = +v; pintarTabla(); }),
+        h("span", { class: "espacio" }), h("button", { class: "pri", title: "Excel con el formato Resumen Estadístico + Datos Detalle", onclick: async () => {
+          const ruta = await hacer("", () => api("dialogo_guardar", `Densidad_SG_${q.grupo === "Alteración" ? "alter" : "lito"}.xlsx`, "excel")); if (!ruta) return;
+          const x = await hacer("Exportando…", () => llamar("densidad_exportar", ruta, q.grupo)); if (x) aviso(`Excel creado (${x.muestras} muestras): ${x.ruta}`, "ok", 9000);
+        } }, "Exportar Excel de densidad…")), cajaTabla)),
+    tarjeta(`Muestras excluidas (${D.n_excluidas})`, D.excluidas ? tabla(D.excluidas, { clase: "alta" }) : h("p", { class: "nota" }, "Ninguna muestra excede ± 3SD en estas iteraciones.")),
+    tarjeta(`Gráfico por ${q.grupo === "Alteración" ? "alteración" : "litología"}`, h("div", null,
+      h("div", { class: "fila" }, q.grupo, selectorDe(D.grupos.map(([c, n]) => [c, `${c} — ${n}`]), g.codigo, (v) => { g.codigo = +v; DD.vista.xlim = DD.vista.ylim = null; pintar(); }),
+        "Iteración", selectorDe([[0, "Original"], [1, "1.ª iteración"], [2, "2.ª iteración"]], g.it, (v) => { g.it = +v; pintar(); })),
+      area)));
+  pintar();
 }
 
 /* Leyendas de alteracion y litologia: internas, editables y con importacion por plantilla */
@@ -555,7 +615,8 @@ async function ddConsultas(cont) {
   const selB = B && B.batches.length ? ddSelectorBatches(B, "Marque los batches de la consulta (solo se usan si activa «Limitar a los batches marcados»).") : null;
   const limitar = h("input", { type: "checkbox", checked: q.limitar, onchange: () => { q.limitar = limitar.checked; } });
   const salida = h("div");
-  const args = () => [q.clave, q.elem, q.limitar && selB ? [...selB.elegidos].sort((a, b) => a - b) : null, q.ver];
+  const lotes = () => (q.limitar && selB ? [...selB.elegidos].sort((a, b) => a - b) : null);
+  const args = () => [q.clave, q.elem, lotes(), q.ver];
   const ejecutar = async () => {
     if (q.limitar && selB && !selB.elegidos.size) return aviso("Marque al menos un batch o desactive el límite.", "error");
     const r = await hacer("Consultando…", () => llamar("consulta", ...args()));
@@ -587,6 +648,21 @@ async function ddConsultas(cont) {
       { clave: "controles_sondaje", uso: "Cuántas muestras de cada tipo hay por sondaje.", ejemplo: "Verificar que un sondaje corto tiene su estándar, blanco y duplicado." },
       { clave: "leyes_altas", uso: "Las 30 muestras ordinarias con mayor ley.", ejemplo: "Revisar que las leyes más altas no sean errores de digitación o contaminación." }],
       (clave) => { q.clave = clave; refrescar(); }),
+    tarjeta("Exportar la base de datos unida y el resumen", h("div", null,
+      h("p", { class: "nota" }, "La base unida junta, en una sola tabla, el batch (sondaje, tramo, tipo de control) con las leyes del laboratorio. Se exporta todo el proyecto o solo los batches marcados abajo (active «Limitar a los batches marcados»). La densidad unida trae la matriz con el resultado del laboratorio y el estado en cada iteración."),
+      h("div", { class: "fila" }, "Versión", selectorDe([[1, "Con cambios"], [0, "Original (sin cambios)"]], q.ver ? 1 : 0, (v) => { q.ver = v === "1"; }),
+        h("button", { onclick: async () => {
+          const ruta = await hacer("", () => api("dialogo_guardar", "Base_unida_QAQC.xlsx", "excel")); if (!ruta) return;
+          const r = await hacer("Exportando la base (puede tardar)…", () => llamar("exportar_base_unida", ruta, lotes(), q.ver ? "Con cambios" : "Original")); if (r) aviso(`Base exportada (${r.filas.toLocaleString("es-PE")} filas): ${r.ruta}`, "ok", 9000);
+        } }, "Base de datos unida…"),
+        h("button", { onclick: async () => {
+          const ruta = await hacer("", () => api("dialogo_guardar", "Densidad_unida.xlsx", "excel")); if (!ruta) return;
+          const r = await hacer("Exportando la densidad…", () => llamar("exportar_densidad_unida", ruta, lotes())); if (r) aviso(`Densidad exportada (${r.filas} filas): ${r.ruta}`, "ok", 9000);
+        } }, "Densidad unida…"),
+        h("button", { class: "pri", onclick: async () => {
+          const ruta = await hacer("", () => api("dialogo_guardar", q.ver ? "Resumen_QAQC.xlsx" : "Resumen_QAQC_original.xlsx", "excel")); if (!ruta) return;
+          const r = await hacer("Creando el resumen…", () => llamar("exportar_resumen_qaqc", ruta, q.ver ? "Con cambios" : "Original", lotes())); if (r) aviso("Resumen creado: " + r.ruta, "ok", 9000);
+        } }, "Resumen QAQC…")))),
     barraSQL([
       ["Archivos importados", "SELECT tipo, nombre, filas, importado_en FROM archivos WHERE activo = 1 ORDER BY id DESC"],
       ["Muestras del batch por tipo de control", "SELECT QC, COUNT(*) AS n FROM datos_batch GROUP BY QC ORDER BY n DESC"],

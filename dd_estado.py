@@ -25,7 +25,7 @@ EXTENSIONES_EXCEL = (".xlsx", ".xlsm", ".xls")
 EXTENSIONES_BATCH = dl.EXT_TABLA        # el batch puede venir en Excel o en texto
 PREFIJO_AVISO_CALCULO = "\u2009"      # marca invisible: avisos que se regeneran al recalcular
 COLUMNAS_USADAS = ["HOLE_NUMBER", "SAMPLE_NUMBER", "depth_from", "depth_to", "LITO", "ALTER",
-                   "LabjobNo", "FIN_LAB", "SpG"]
+                   "LabjobNo", "FIN_LAB", "SpG", "WGHT"]
 
 
 def _excel_reciente(proyecto, tipo, extensiones=EXTENSIONES_EXCEL):
@@ -129,6 +129,31 @@ class Estado:
                     self.avisos.append(str(e))
 
         self._sincronizar_labsec(por_fecha)
+        self._sincronizar_densidad(por_fecha)
+
+    def _sincronizar_densidad(self, por_fecha):
+        """Matriz de muestras de densidad (la mas reciente) y entregas de resultados del laboratorio (todas)."""
+        pr, db = self.proyecto, self.db
+        for f in por_fecha([f for f in pr.archivos("DensMatriz") if f.lower().endswith(EXTENSIONES_EXCEL)])[:1]:
+            nombre, h = os.path.basename(f), qaqc_db.hash_archivo(f)
+            if not db.activo_igual("DensMatriz", nombre, h):
+                try:
+                    db.importar_tabla("DensMatriz", nombre, dd.leer_matriz(f), h, os.path.getsize(f))
+                except Exception as e:  # noqa: BLE001
+                    self.avisos.append(f"Matriz de densidad {nombre}: {e}")
+                    self.problemas_entrada.setdefault("DensMatriz", {})[nombre] = str(e)
+        for f in pr.archivos("DensResultados"):
+            if not f.lower().endswith((".csv", ".txt")):
+                continue
+            nombre, h = os.path.basename(f), qaqc_db.hash_archivo(f)
+            if db.activo_igual("DensResultados", nombre, h):
+                continue
+            try:
+                meta, df = dd.leer_pelim(f)
+                db.importar_lab(nombre, h, os.path.getsize(f), meta, df, "leyes", tipo="DensResultados")
+            except Exception as e:  # noqa: BLE001
+                self.avisos.append(f"Densidad del laboratorio {nombre}: {e}")
+                self.problemas_entrada.setdefault("DensResultados", {})[nombre] = str(e)
 
     def _sincronizar_labsec(self, por_fecha):
         pr, db = self.proyecto, self.db
@@ -308,6 +333,26 @@ class Estado:
                                f"{len(self.res.problemas_bitacora)} problemas (ver pagina Ajustes).")
 
     def _cargar_densidad(self):
+        matriz_df = self.db.leer_tabla("DensMatriz")
+        if matriz_df is not None:                       # flujo principal: matriz de tramos + resultados del laboratorio
+            try:
+                matriz = dd.leer_matriz(matriz_df)
+                entregas = self.db.leer_lab("DensResultados")
+                usadas, sin_res, sin_mat = dd.unir_matriz(matriz, entregas)
+            except ValueError as e:
+                self.avisos.append(str(e))
+                return
+            if not entregas:
+                self.avisos.append("Densidad: falta importar los resultados del laboratorio (CSV tipo PELIM...) en Entradas.")
+            elif len(sin_res):
+                self.avisos.append(f"Densidad: {len(sin_res)} muestras de la matriz aún no tienen resultado del laboratorio.")
+            if len(sin_mat):
+                self.avisos.append(f"Densidad: {len(sin_mat)} muestras del laboratorio no están en la matriz y no se usan.")
+            info = self.db.info_archivo("DensMatriz") or {}
+            self.densidad = {"usadas": usadas, "base": matriz, "excluidas": sin_res, "sin_matriz": sin_mat, "matriz": matriz,
+                             "origen": "matriz", "n_entregas": len(entregas),
+                             "leyendas": dd_leyendas.leer(self.proyecto), "archivo": info.get("nombre", "")}
+            return
         dens = self.db.leer_tabla("Densidad")
         if dens is None:
             return
@@ -380,7 +425,8 @@ class Estado:
         pr = self.proyecto
         filas = []
         for tipo, desc in (("Batch", "Batch de muestreo"), ("Leyes", "Leyes del laboratorio"),
-                           ("Densidad", "Densidad (Excel maestro)"), ("RoundRobin", "Round Robin"),
+                           ("DensMatriz", "Densidad: matriz de muestras"), ("DensResultados", "Densidad: resultados del laboratorio"),
+                           ("Densidad", "Densidad (formato anterior)"), ("RoundRobin", "Round Robin"),
                            ("LabSec_Batch", "Lab. secundario: batch"), ("LabSec_Resultados", "Lab. secundario: resultados"),
                            ("LabSec_Informe", "Lab. secundario: informe PDF")):
             n = len(self.nombres_archivos(tipo))

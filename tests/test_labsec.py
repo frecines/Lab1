@@ -174,3 +174,49 @@ def test_vista_zoom_y_color_por_batch_solo_en_pantalla():
     assert {b for b, _ in g["leyenda_batch"]} == {"1", "2"} and all("Batch" in t for t in g["puntos"]["t"])
     g0 = wu.figura_web(lambda fig: ng.precedente_blanco(fig, d, "t", "%"), (6, 4))          # sin vista: igual que antes
     assert "leyenda_batch" not in g0
+
+
+# ------------------------------------------------------------------ densidad: matriz + resultados del laboratorio
+def _matriz_y_csv(tmp_path):
+    n = 14
+    m = pd.DataFrame({"HOLE_NUMBER": ["H1"] * n, "SAMPLE_NUMBER": [f"SMR25001-{i:02d}" for i in range(1, n + 1)], "Peso_campo": 1.0,
+                      "depth_from": range(n), "depth_to": range(1, n + 1), "rock_type_code": 10, "alteracion_ensy": [4] * 13 + [9]})
+    xl = tmp_path / "m.xlsx"
+    m.to_excel(xl, index=False)
+    sg = [2.7, 2.71, 2.69, 2.7, 2.72, 2.68, 2.7, 2.71, 2.69, 2.7, 2.72, 2.68, 9.0, 3.0]
+    filas = "".join(f"SMR25001-{i:02d},1.2,{v},0.99,\n" for i, v in enumerate(sg, 1))
+    csv = tmp_path / "PELIM1.csv"
+    csv.write_text("LabjobNo :,PELIM1\nDATE FINALIZED :,15/06/2026\n\n,WGHT,SPG03,SPG03,\nSAMPLE,WGHT,SpG,Density of Water,\nDESCRIPTION,kg,N/A,g/cm3,\n"
+                   "MIN DETECTION,0.01,,,\n" + filas + "REP SMR25001-01, ,2.7,0.99,\nSTD STD BVIPR-68, ,2.65,0.99,\n", encoding="latin-1")
+    return str(xl), str(csv)
+
+
+def test_densidad_matriz_union_e_iteraciones(tmp_path):
+    import dd_densidad as dd
+    xl, csv = _matriz_y_csv(tmp_path)
+    m = dd.leer_matriz(xl)
+    assert len(m) == 14 and {"alter", "lito", "HOLE_NUMBER"} <= set(m.columns)
+    meta, df = dd.leer_pelim(csv)
+    assert len(df) == 14 and meta["LabjobNo"] == "PELIM1"          # REP y STD del laboratorio no entran
+    u, sin_res, sin_mat = dd.unir_matriz(m, [("PELIM1.csv", meta, df)])
+    assert len(u) == 14 and sin_res.empty and sin_mat.empty
+    u4 = u[u.alter == 4]                                           # el 9.0 supera media ± 3SD: sale en la 1.a iteracion
+    assert len(u4) == 13
+    det = dd.estado_iteraciones(u4)
+    assert (det.Estado == "Excluido iter 1").sum() == 1 and det.loc[det.sg == 9.0, "SG_iter1"].isna().all()
+    r = dd.resumen_estadistico(u).set_index("Grupo")
+    assert r.loc[4, "N Total"] == 13 and r.loc[4, "SG 1ra Iteración|N"] == 12 and r.loc[4, "SG 1ra Iteración|Excluidas"] == 1
+    dd.exportar_excel_referencia(str(tmp_path / "ref.xlsx"), u)
+    assert set(pd.ExcelFile(str(tmp_path / "ref.xlsx")).sheet_names) == {"Resumen Estadístico", "Datos Detalle"}
+
+
+DENS_REAL = os.environ.get("QAQC_DENS_REAL")
+
+
+@pytest.mark.skipif(not DENS_REAL, reason="QAQC_DENS_REAL no definido (carpeta con Densidad_D1_SG_alter.xlsx)")
+def test_iteraciones_reproducen_el_excel_de_referencia():
+    import dd_densidad as dd
+    ref = pd.read_excel(os.path.join(DENS_REAL, "7ca8cc4e-Densidad_D1_SG_alter.xlsx"), sheet_name="Datos Detalle", engine="openpyxl")
+    df = pd.DataFrame({"alter": ref.iloc[:, 4].astype(int), "sg": ref["SG Original"].astype(float)})
+    det = dd.estado_iteraciones(df)
+    assert det.Estado.value_counts().to_dict() == ref.Estado.value_counts().to_dict()

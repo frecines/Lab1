@@ -354,7 +354,7 @@ function cinta(grupos) {
    La barra de opciones va a la derecha y los accesos directos (cinta) arriba. */
 const Modulo = { paginas: [], actual: 0, cont: null, lateral: null, titulo: null, marca: "", proyecto: "" };
 /* Icono de cada pagina en la barra lateral (nombres de ICONOS) */
-const ICONO_PAGINA = { "Proyecto": "carpeta", "Entradas": "subir", "Importación": "subir", "Parámetros": "ajustes", "Datos": "tabla", "Ajustes": "libro",
+const ICONO_PAGINA = { "Resumen": "libro", "Proyecto": "carpeta", "Entradas": "subir", "Importación": "subir", "Parámetros": "ajustes", "Datos": "tabla", "Ajustes": "libro",
   "Resultados": "tabla", "Consultas": "buscar", "LPD": "diana", "Gráficos": "grafico", "Densidad": "frasco", "Round Robin": "recalcular", "Exportar": "excel",
   "Blancos": "frasco", "Duplicados": "grafico", "Estándares": "escudo", "Control externo": "cambiar", "Lab. secundario": "cambiar",
   "Ratio de inserción": "percent", "Informe y exportar": "word" };

@@ -236,3 +236,7 @@ tbody tr:nth-child(even){background:color-mix(in srgb,var(--card) 55%,var(--pane
 .visor { position: relative; }
 .barra-vista { align-items: center; margin: 0 0 6px; }
 .leyenda-batch { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin-top: 8px; font-size: 12px; max-height: 84px; overflow: auto; }
+
+tr.fila-link { cursor: pointer; }
+tr.fila-link:hover td { background: var(--panel); }
+td.c-baja { color: var(--ok); font-weight: 600; } td.c-media { color: var(--media); font-weight: 600; } td.c-alta { color: var(--alta); font-weight: 600; }

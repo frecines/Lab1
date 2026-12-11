@@ -47,16 +47,20 @@ MODOS = {
                                 "Leyes": "Leyes del laboratorio (CSV / Excel)",
                                 "Densidad": "Densidad y leyendas (Excel)",
                                 "RoundRobin": "Round Robin (Excel)",
+                                "DensMatriz": "Matriz de muestras de densidad (Excel)",
+                                "DensResultados": "Resultados de densidad del laboratorio (CSV)",
                                 "LabSec_Batch": "Batch del laboratorio secundario (Excel)",
                                 "LabSec_Resultados": "Resultados del laboratorio secundario (Excel)",
                                 "LabSec_Informe": "Informe de ensayo del laboratorio secundario (PDF)"},
                    "subcarpetas": {"Batch": "01_Batch", "Leyes": "02_Leyes_laboratorio",
                                    "Densidad": "03_Densidad_y_leyendas", "RoundRobin": "04_Round_Robin",
+                                   "DensMatriz": "08_Dens_Matriz", "DensResultados": "09_Dens_Resultados",
                                    "LabSec_Batch": "05_LabSec_Batch", "LabSec_Resultados": "06_LabSec_Resultados",
                                    "LabSec_Informe": "07_LabSec_Informe"}},
 }
 _ANTIGUOS_ENTRADAS = {"Batch": "01_Batch", "Leyes": "02_Leyes_laboratorio", "Densidad": "03_Densidad_y_leyendas",
-                      "RoundRobin": "04_Round_Robin", "LabSec_Batch": "05_LabSec_Batch", "LabSec_Resultados": "06_LabSec_Resultados",
+                      "RoundRobin": "04_Round_Robin", "DensMatriz": "08_Dens_Matriz", "DensResultados": "09_Dens_Resultados",
+                      "LabSec_Batch": "05_LabSec_Batch", "LabSec_Resultados": "06_LabSec_Resultados",
                       "LabSec_Informe": "07_LabSec_Informe", "BD_Leyes": "01_BD_Leyes", "Reporte_QAQC": "02_Reporte_QAQC",
                       "Control_Externo": "03_Control_Externo"}
 TEXTO_LEEME = {
@@ -102,6 +106,8 @@ CONTENIDO
       05_LabSec_Batch/          Batch del laboratorio secundario (BATCH_LAB_SEC, Excel).
       06_LabSec_Resultados/     Excel de resultados del laboratorio secundario (XLSX / XLS).
       07_LabSec_Informe/        Informe de ensayo del laboratorio secundario (PDF).
+      08_Dens_Matriz/           Matriz de muestras de densidad (sondaje, tramo, litologia y alteracion): es la base de la densidad.
+      09_Dens_Resultados/       Resultados de densidad del laboratorio (CSV tipo PELIM..., una entrega por archivo).
   02_Parametros/      parametros.json (LD, LPD, factores, estandares BV, alcance, separador de CSV),
                       manual.json (Round Robin y estado de certificado marcados a mano).
   03_Bitacora/        ajustes_bitacora.csv: omitir / intercambiar / cambiar control, con su justificacion.
