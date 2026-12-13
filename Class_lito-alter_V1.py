@@ -449,7 +449,7 @@ class App(QtWidgets.QMainWindow, Ui_MainWindow):
                         'Brecha con fragmentos igneos', 'Brecha con fragmentos sedimentarios', 'Relleno'
                         ]
 
-            self.plot['Lito_Group'] = np.select(lito_conditions, lito_values, default=0)
+            self.plot['Lito_Group'] = np.select(lito_conditions, lito_values, default='Sin dato')
 
             litop_conditions = [
                 (self.plot['Cod_Litologia_Predict'] == 1),
@@ -476,7 +476,7 @@ class App(QtWidgets.QMainWindow, Ui_MainWindow):
                         'Brecha con fragmentos igneos', 'Brecha con fragmentos sedimentarios', 'Relleno'
                         ]
 
-            self.plot['Litop_Group'] = np.select(litop_conditions, litop_values, default=0)
+            self.plot['Litop_Group'] = np.select(litop_conditions, litop_values, default='Sin dato')
 
             leyendaL = {
                 "Skarn": "#548235",
@@ -537,8 +537,8 @@ class App(QtWidgets.QMainWindow, Ui_MainWindow):
             plt.scatter(Grupo_Malla['Actual East'], Grupo_Malla['Actual North'], c= 'black', marker='o', s=1)
             Lit_L=self.plot.dropna(subset=['LITOLOGY'])
             subset_df_lit = Lit_L[Lit_L['Malla'] == self.Malla_Sel]
-            normalized_colors_lit = [colors.hex2color(leyendaL.get(group, 'default_color')) for group in subset_df_lit['Lito_Group']]
-            normalized_colors_litp = [colors.hex2color(leyendaL.get(group, 'default_color')) for group in subset_df_lit['Litop_Group']]
+            normalized_colors_lit = [colors.hex2color(leyendaL.get(group, '#FFFFFF')) for group in subset_df_lit['Lito_Group']]
+            normalized_colors_litp = [colors.hex2color(leyendaL.get(group, '#FFFFFF')) for group in subset_df_lit['Litop_Group']]
             #paletteLito, Lito_Group
             scatter_lit = plt.scatter(subset_df_lit['Actual East']-self.offsq, subset_df_lit['Actual North'], c= normalized_colors_lit
                                     , label=self.Malla_Sel, marker='s',s=self.tsquare**2)
@@ -586,7 +586,7 @@ class App(QtWidgets.QMainWindow, Ui_MainWindow):
                         'Serpentina-Magnetita', 'Hornfels de Diopsido', 'Sedimentos calcareos - marmol', 'Magnetita Masiva', 'Relleno'
                         ]
 
-            self.plot['Alt_Group'] = np.select(alt_conditions, alt_values, default=0)
+            self.plot['Alt_Group'] = np.select(alt_conditions, alt_values, default='Sin dato')
 
             altp_conditions = [
                 (self.plot['Cod_Alteracion_Predict'] == 2),
@@ -608,7 +608,7 @@ class App(QtWidgets.QMainWindow, Ui_MainWindow):
                         'Serpentina-Magnetita', 'Hornfels de Diopsido', 'Sedimentos calcareos - marmol', 'Magnetita Masiva', 'Relleno' 
                         ]
 
-            self.plot['Altp_Group'] = np.select(altp_conditions, altp_values, default=0)
+            self.plot['Altp_Group'] = np.select(altp_conditions, altp_values, default='Sin dato')
             leyendaA = {
                 "Potásica": "#993300",
                 "Serpentina-Magnetita": '#00FF00',
@@ -666,8 +666,8 @@ class App(QtWidgets.QMainWindow, Ui_MainWindow):
             plt.scatter(Grupo_Malla['Actual East'], Grupo_Malla['Actual North'], c= 'black', marker='o', s=1)
             Alt_L=self.plot.dropna(subset=['ALTERATION'])
             subset_df_alt = Alt_L[Alt_L['Malla'] == self.Malla_Sel]
-            normalized_colors_alt = [colors.hex2color(leyendaA.get(group, 'default_color')) for group in subset_df_alt['Alt_Group']]
-            normalized_colors_altp = [colors.hex2color(leyendaA.get(group, 'default_color')) for group in subset_df_alt['Altp_Group']]
+            normalized_colors_alt = [colors.hex2color(leyendaA.get(group, '#FFFFFF')) for group in subset_df_alt['Alt_Group']]
+            normalized_colors_altp = [colors.hex2color(leyendaA.get(group, '#FFFFFF')) for group in subset_df_alt['Altp_Group']]
             #paletteLito, Lito_Group
             scatter_alt = plt.scatter(subset_df_alt['Actual East']-self.offsq, subset_df_alt['Actual North'], c= normalized_colors_alt
                                     , label=self.Malla_Sel, marker='s',s=self.tsquare**2)

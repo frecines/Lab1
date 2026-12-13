@@ -1,0 +1,26 @@
+# Python 3.12 (64 bits) - versiones validadas con Mallas_DobleBanco_macro 2.xlsm y ModelosML
+# (clasificacion identica a la obtenida con las versiones de entrenamiento:
+#  xgboost 2.0, scikit-learn 1.2.2, numpy 1.26)
+
+# Interfaz
+PyQt5==5.15.11
+
+# Datos
+numpy==2.5.5
+pandas==2.3.3
+openpyxl==3.1.5         # leer .xlsx / .xlsm
+xlrd==2.0.2             # leer .xls
+
+# Graficos
+matplotlib==3.11.2
+seaborn==0.13.2
+
+# Modelos (.joblib)
+joblib==1.6.0
+scikit-learn==1.10.0
+scipy==1.18.1
+xgboost==3.4.1
+lightgbm==4.7.0
+
+# Compilacion
+pyinstaller==6.22.3
