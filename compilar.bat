@@ -6,7 +6,7 @@ REM  de xgboost/lightgbm dentro del .exe y provocan "access violation".
 REM  Requisito: Python 3.12 de 64 bits instalado desde https://www.python.org
 REM  Si existe la carpeta 'paquetes' junto a este archivo, instala desde ahi sin internet.
 REM  Ejecutar desde una ventana CMD normal (no "Anaconda Prompt"),
-REM  en la carpeta donde estan Class_lito-alter_V1.py, inter1.ui y requirements.txt
+REM  en la carpeta donde estan Class_lito-alter_V1.py, Class_lito-alter_V1.spec, inter1.ui y requirements.txt
 REM ==========================================================================
 setlocal
 cd /d "%~dp0"
@@ -32,16 +32,13 @@ if exist paquetes (
 )
 
 if exist build rmdir /s /q build
-if exist dist\ClasificacionGeologica rmdir /s /q dist\ClasificacionGeologica
+if exist dist rmdir /s /q dist
 
-pyinstaller --noconfirm --clean --windowed --name ClasificacionGeologica ^
-  --add-data "inter1.ui;." ^
-  --collect-all xgboost --collect-all lightgbm --collect-submodules sklearn ^
-  Class_lito-alter_V1.py || goto :error
+pyinstaller --noconfirm --clean Class_lito-alter_V1.spec || goto :error
 
 echo.
-echo Listo: dist\ClasificacionGeologica\ClasificacionGeologica.exe
-echo Copie la carpeta dist\ClasificacionGeologica completa (no solo el .exe).
+echo Listo: dist\Class_lito-alter_V1.exe
+echo Este .exe es un solo archivo; puede copiarlo a cualquier carpeta.
 exit /b 0
 
 :error
