@@ -4,6 +4,7 @@ REM  Compila ClasificacionGeologica.exe en un entorno virtual LIMPIO.
 REM  No usar Anaconda: sus DLL (MKL, libiomp5md, vcomp140...) se mezclan con las
 REM  de xgboost/lightgbm dentro del .exe y provocan "access violation".
 REM  Requisito: Python 3.12 de 64 bits instalado desde https://www.python.org
+REM  Si existe la carpeta 'paquetes' junto a este archivo, instala desde ahi sin internet.
 REM  Ejecutar desde una ventana CMD normal (no "Anaconda Prompt"),
 REM  en la carpeta donde estan Class_lito-alter_V1.py, inter1.ui y requirements.txt
 REM ==========================================================================
@@ -22,8 +23,13 @@ set PY=py -3.12
 if exist venv_build rmdir /s /q venv_build
 %PY% -m venv venv_build || goto :error
 call venv_build\Scripts\activate.bat
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt || goto :error
+if exist paquetes (
+    echo Instalando SIN internet desde la carpeta paquetes...
+    python -m pip install --no-index --find-links paquetes -r requirements.txt || goto :error
+) else (
+    python -m pip install --upgrade pip
+    python -m pip install -r requirements.txt || goto :error
+)
 
 if exist build rmdir /s /q build
 if exist dist\ClasificacionGeologica rmdir /s /q dist\ClasificacionGeologica
