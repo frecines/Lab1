@@ -12,10 +12,115 @@ import seaborn as sns
 import random
 from PyQt5 import uic, QtWidgets
 from datetime import datetime
+import traceback
+import warnings
+import faulthandler
+import tempfile
+import platform
+from openpyxl.utils import get_column_letter
 # En el .exe los archivos empaquetados quedan en sys._MEIPASS
 BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 qtCreatorFile = os.path.join(BASE_DIR, "inter1.ui")
 Ui_MainWindow, QtBaseClass = uic.loadUiType(qtCreatorFile)
+
+# Fila de Excel (1 = primera fila) donde estan los encabezados de cada hoja (header=1 y header=6 en read_excel)
+HOJA_BD = 'BD_Mallas_DobleBanco'
+HOJA_LEYES = 'LeyesLab_Externo'
+FILA_ENCABEZADO = {HOJA_BD: 2, HOJA_LEYES: 7}
+
+
+def _ruta_log():
+    # Log junto al .exe (o al .py); si esa carpeta no permite escribir, en la carpeta temporal
+    carpeta = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
+    for base in (carpeta, tempfile.gettempdir()):
+        ruta = os.path.join(base, "clasificacion_log.txt")
+        try:
+            with open(ruta, "a", encoding="utf-8"):
+                pass
+            return ruta
+        except OSError:
+            continue
+    return None
+
+
+LOG_PATH = _ruta_log()
+_LOG_FILE = None
+if LOG_PATH:
+    try:
+        _LOG_FILE = open(LOG_PATH, "a", encoding="utf-8", buffering=1)
+        # Si una libreria nativa (xgboost/lightgbm) se cae, el volcado queda en el log
+        faulthandler.enable(file=_LOG_FILE, all_threads=True)
+    except OSError:
+        _LOG_FILE = None
+
+
+def registrar(texto):
+    if _LOG_FILE is not None:
+        try:
+            _LOG_FILE.write(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {texto}\n")
+        except Exception:
+            pass
+
+
+def diagnostico_entorno():
+    # Versiones y DLL realmente cargadas; sirve para diagnosticar fallos que solo ocurren en el .exe
+    lineas = [f"Python {sys.version.split()[0]} {platform.architecture()[0]} - frozen={getattr(sys, 'frozen', False)}"]
+    for nombre in ("numpy", "pandas", "sklearn", "xgboost", "lightgbm", "joblib", "scipy"):
+        try:
+            modulo = __import__(nombre)
+            lineas.append(f"{nombre} {getattr(modulo, '__version__', '?')}")
+        except Exception as e:
+            lineas.append(f"{nombre} NO DISPONIBLE: {e}")
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.GetModuleHandleW.restype = wintypes.HMODULE
+            k32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+            k32.GetModuleFileNameW.argtypes = [wintypes.HMODULE, wintypes.LPWSTR, wintypes.DWORD]
+            for dll in ("xgboost.dll", "lib_lightgbm.dll", "vcomp140.dll", "libiomp5md.dll",
+                        "libgomp-1.dll", "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"):
+                h = k32.GetModuleHandleW(dll)
+                if h:
+                    buf = ctypes.create_unicode_buffer(1024)
+                    k32.GetModuleFileNameW(h, buf, 1024)
+                    lineas.append(f"DLL {dll}: {buf.value}")
+        except Exception as e:
+            lineas.append(f"No se pudieron listar las DLL: {e}")
+    return "\n".join(lineas)
+
+
+def nombres_features(modelo, columnas):
+    # Columnas en el orden con el que se entreno el modelo
+    try:
+        if hasattr(modelo, "get_booster"):
+            nombres = modelo.get_booster().feature_names
+        elif hasattr(modelo, "booster_"):
+            nombres = modelo.booster_.feature_name()
+        else:
+            nombres = getattr(modelo, "feature_names_in_", None)
+        if nombres is not None and set(nombres) == set(columnas):
+            return list(nombres)
+    except Exception:
+        pass
+    return list(columnas)
+
+
+def predecir(modelo, df, columnas):
+    # Se pasa un arreglo numpy float64 contiguo (no el DataFrame): es la via mas simple y estable de
+    # xgboost/lightgbm y da exactamente los mismos resultados.
+    if len(df) == 0:
+        return np.array([], dtype=int), np.array([], dtype=float)
+    X = np.ascontiguousarray(df[nombres_features(modelo, columnas)].to_numpy(dtype=np.float64))
+    proba = np.asarray(modelo.predict_proba(X))
+    pred = np.asarray(modelo.predict(X))
+    return pred, np.max(proba, axis=1)
+
+
+def mapear(serie, mapeo):
+    # Igual que Series.replace(dict) pero sin el FutureWarning de pandas
+    return serie.map(lambda v: mapeo.get(v, v))
 
 class App(QtWidgets.QMainWindow, Ui_MainWindow):
     def __init__(self):
@@ -99,22 +204,16 @@ class App(QtWidgets.QMainWindow, Ui_MainWindow):
             'Actual North','Mo','Fe','Actinolite','Albite','Antigorite','Biotite','Calcite','Chalcopyrite','Clinochlore',
             'Diopside','Dolomite','Forsterite','Lizardite','Magnetite','Microcline','Molybdenite','Muscovite','Oligoclase',
             'Orthoclase','Phlogopite','Pyrite','Quartz','Talc','Tremolite']
-        try:
-            PData = self.data1[data1Sel]
-        except KeyError as e:
-            mensaje = f"Error: {e}. Una o más columnas no se encontraron en la hoja BD_Mallas_DobleBanco"
-            QMessageBox.critical(self, "Columnas faltantes en la hoja 'BD_Mallas_DobleBanco'", mensaje)           
-            self.error1.setText("Se recomienda revisar las columnas del archivo y volver a importar")
-            self.carga.clear()
+        if not self._columnas_presentes(self.data1, data1Sel, HOJA_BD):
             return
-        except Exception as e:
-            mensaje = f"Error: {e}. Una o más columnas no se encontraron en la hoja BD_Mallas_DobleBanco"
-            QMessageBox.critical(self, "Columnas faltantes en la hoja 'BD_Mallas_DobleBanco'", mensaje)           
-            self.error1.setText("Se recomienda revisar las columnas del archivo y volver a importar")
-            self.carga.clear()
-            return
-        PData = PData.copy()
-        PData.rename(columns={'Mo':'Mo_SGS', 'Fe':'Fe_SGS'}, inplace=True)
+        PData = self.data1[data1Sel].copy()
+        # Ubicacion en el Excel de cada columna/fila, para indicar la celda exacta si hay un dato erroneo
+        renamePData = {'Mo':'Mo_SGS', 'Fe':'Fe_SGS'}
+        self.ubicacion_columnas = {}
+        for c in data1Sel:
+            self.ubicacion_columnas[renamePData.get(c, c)] = (HOJA_BD, c, get_column_letter(self.data1.columns.get_loc(c) + 1))
+        PData['_fila_BD'] = PData.index + FILA_ENCABEZADO[HOJA_BD] + 1
+        PData.rename(columns=renamePData, inplace=True)
         mapeoLito = {1 : 'Diorita', 2: 'Granodiorita', 3:'Porfido feldespatico',
                  4: 'Porfido cuarcifero', 5 :'Porfido dacitico', 6: 'Porfido yantac',
                 10 : 'Hornfels', 11: 'Skarn', 12: 'Skarn magnetita', 13:'Basalto montero', 7:'Endoskarn',
@@ -122,30 +221,22 @@ class App(QtWidgets.QMainWindow, Ui_MainWindow):
         mapeoAlter = {10:'Skarn de serpentina-magnetita', 18:'Skarn de magnetita', 12:'Hornfels de Diopsido',
               2:'Potasica', 4:'Filica', 3:'Propilitica', 6:'Silicificacion', 9:'Skarn de Actinolita-Tremolita', 
               15:'Sedimentos calcareos - marmol'}
-        PData['Litologia'] = PData['LITOLOGY'].replace(mapeoLito)
-        PData['Alteracion'] = PData['ALTERATION'].replace(mapeoAlter)
+        PData['Litologia'] = mapear(PData['LITOLOGY'], mapeoLito)
+        PData['Alteracion'] = mapear(PData['ALTERATION'], mapeoAlter)
         data2Sel = ['SAMPLE ID','Al', 'Ba','Be','Bi','Ca','Cd','Co','Cr','F','Ga','K','La','Factor(1.66)','Mn','Na','Ni','P',
                      'Pb','S','Sb','Sc','Sr','Ti','V','W','Y','Zn','Zr']  
         self.Barra.setValue(int(2 * (100 / total_steps)))  
-        try:
-           SData = self.data2[data2Sel]    
-        except KeyError as e:
-            mensaje = f"Error: {e}. Una o más columnas no se encontraron en la hoja LeyesLab_Externo"
-            QMessageBox.critical(self, "Columnas faltantes en la hoja 'LeyesLab_Externo'", mensaje) 
-            self.error1.setText("Se recomienda revisar las columnas del archivo y volver a importar")
-            self.carga.clear()
+        if not self._columnas_presentes(self.data2, data2Sel, HOJA_LEYES):
             return
-        except Exception as e:
-            mensaje = f"Error: {e}. Una o más columnas no se encontraron en la hoja LeyesLab_Externo"
-            QMessageBox.critical(self, "Columnas faltantes en la hoja 'LeyesLab_Externo'", mensaje) 
-            self.error1.setText("Se recomienda revisar las columnas del archivo y volver a importar")
-            self.carga.clear()
-            return
+        SData = self.data2[data2Sel]
         renameSData = {'SAMPLE ID':'Sample_ID', 'Al':'Al_%', 'Ba':'Ba_ppm', 'Be':'Be_ppm', 'Bi':'Bi_ppm', 'Ca':'Ca_%', 'Cd':'Cd_ppm', 'Co':'Co_ppm',
                         'Cr':'Cr_ppm','F':'F_ppm','Ga':'Ga_ppm','K':'K_%','La':'La_ppm','Factor(1.66)':'Mg_%','Mn':'Mn_ppm','Na':'Na_%',
                      'Ni':'Ni_ppm','P':'P_%','Pb':'Pb_ppm','S':'S_%','Sb':'Sb_ppm','Sc':'Sc_ppm','Sr':'Sr_ppm','Ti':'Ti_%','V':'V_ppm',
                      'W':'W_ppm','Y':'Y_ppm','Zn':'Zn_ppm','Zr':'Zr_ppm'}
         SData = SData.copy()
+        for c in data2Sel:
+            self.ubicacion_columnas[renameSData.get(c, c)] = (HOJA_LEYES, c, get_column_letter(self.data2.columns.get_loc(c) + 1))
+        SData['_fila_Leyes'] = SData.index + FILA_ENCABEZADO[HOJA_LEYES] + 1
         SData.rename(columns=renameSData, inplace=True)
         self.TData = pd.merge(PData, SData , on='Sample_ID', how='outer')
         self.Barra.setValue(int(3 * (100 / total_steps)))
@@ -180,19 +271,50 @@ class App(QtWidgets.QMainWindow, Ui_MainWindow):
             else:
                 self.TData = self.TData.applymap(reemplazar_valores)
         except Exception as e:
-            mensaje = f"Error: {e}. Una o más columnas no se encontraron en la hoja LeyesLab_Externo"
-            QMessageBox.critical(self, "Columnas faltantes en la hoja 'LeyesLab_Externo'", mensaje)
-            self.error1.setText("Se recomienda revisar las columnas del archivo y volver a importar")
+            registrar("Error reemplazando valores <, >:\n" + traceback.format_exc())
+            mensaje = f"Error: {e}. No se pudieron convertir los valores con '<' o '>' de las hojas {HOJA_BD} y {HOJA_LEYES}"
+            QMessageBox.critical(self, "Error al unir hojas", mensaje)
+            self.error1.setText("Se recomienda revisar el archivo y volver a importar")
             self.carga.clear()
             return
 
-        
+        # Validar que las columnas numericas tengan numeros. Los textos (ej. 'IS' = muestra insuficiente,
+        # formulas pegadas como texto) se reportan con hoja y celda, y esas muestras no se clasifican.
+        # Las celdas con solo espacios se tratan como vacias (igual que antes).
+        columnas_texto = {'Sample Site Name', 'Sample_ID'}
+        columnas_numericas = [c for c in self.ubicacion_columnas if c not in columnas_texto]
+        en_ambas_hojas = self.TData['_fila_BD'].notna() & self.TData['_fila_Leyes'].notna()
+        self.celdas_erroneas = []
+        filas_erroneas = pd.Series(False, index=self.TData.index)
+        for c in columnas_numericas:
+            serie = self.TData[c]
+            if serie.dtype == object:
+                serie = serie.astype(object)
+                vacia = serie.map(lambda v: isinstance(v, str) and v.strip() == '')
+                serie = serie.where(~vacia, None)
+            numero = pd.to_numeric(serie, errors='coerce')
+            mala = serie.notna() & numero.isna()
+            if mala.any():
+                hoja, nombre_original, letra = self.ubicacion_columnas[c]
+                col_fila = '_fila_BD' if hoja == HOJA_BD else '_fila_Leyes'
+                for i in self.TData.index[mala & en_ambas_hojas]:
+                    self.celdas_erroneas.append((hoja, f"{letra}{int(self.TData.at[i, col_fila])}", nombre_original,
+                                                 self.TData.at[i, 'Sample_ID'], serie.at[i]))
+                filas_erroneas |= mala
+            self.TData[c] = numero.astype('float64')
+        filas_en_ambas = int(en_ambas_hojas.sum())
+        self.TData = self.TData[~filas_erroneas]
+        self.filas_texto_descartadas = filas_en_ambas - int((self.TData['_fila_BD'].notna() & self.TData['_fila_Leyes'].notna()).sum())
+        for c in columnas_texto:
+            col = self.TData[c].astype(object)
+            col[col.map(lambda v: isinstance(v, str) and v.strip() == '')] = np.nan
+            self.TData[c] = col
+
         self.TData['Feldespato(Ort+Mic)'] = self.TData['Orthoclase'] + self.TData['Microcline']
         self.TData['Anfibol(Act+Tr)'] = self.TData['Actinolite'] + self.TData['Tremolite']
         self.TData['Serpentina(Ant+Liz)'] = self.TData['Antigorite'] + self.TData['Lizardite']
         self.TData['Plagioclasa(Olig+Alb)'] = self.TData['Oligoclase'] + self.TData['Albite']
         self.TData['Carbonatos(Dol+Cal)'] = self.TData['Calcite'] + self.TData['Dolomite']
-        self.TData.replace(' ', np.nan, inplace=True)
         self.Barra.setValue(int(4 * (100 / total_steps)))
         self.features_Rocas =['Mg_%', 'Ba_ppm', 'Al_%', 'Quartz', 'Feldespato(Ort+Mic)', 'Sc_ppm',
              'Zr_ppm', 'Anfibol(Act+Tr)', 'Muscovite', 'Sr_ppm', 'Mn_ppm', 'Talc',
@@ -225,80 +347,122 @@ class App(QtWidgets.QMainWindow, Ui_MainWindow):
                    'Molybdenite', 'Phlogopite', 'Mg_%', 'Clinochlore', 'Sr_ppm', 'Co_ppm', 'W_ppm', 'Sb_ppm', 'Magnetite', 'P_%', 'Feldespato(Ort+Mic)',
                    'Mo_SGS', 'Forsterite', 'Orthoclase', 'Plagioclasa(Olig+Alb)', 'Quartz', 'Cd_ppm', 'Al_%', 'Cr_ppm', 'S_%', 'Sc_ppm', 'Ni_ppm',
                    'Carbonatos(Dol+Cal)', 'La_ppm', 'Anfibol(Act+Tr)', 'Mn_ppm', 'Albite']
-        # Convertir a numero las columnas de los modelos: textos como 'IS' (muestra insuficiente),
-        # formulas pegadas como texto, espacios, etc. pasan a NaN y esas filas se descartan abajo
-        # en lugar de romper la conversion a float.
-        filas_antes = len(self.TData.dropna(subset=self.features_Total))
-        self.TData[self.features_Total] = self.TData[self.features_Total].apply(pd.to_numeric, errors='coerce')
         self.TData = self.TData.dropna(subset=self.features_Total)
-        self.filas_texto_descartadas = filas_antes - len(self.TData)
         self.Barra.setValue(int(5 * (100 / total_steps)))
         self.TData[self.features_Total] = self.TData[self.features_Total].astype('float64')
-        if self.filas_texto_descartadas > 0:
-            self.error1.setText(f"Procesamiento de Datos Se Ejecuto Correctamente. Se descartaron {self.filas_texto_descartadas} muestras con valores no numericos (ej. 'IS')")
+        if self.celdas_erroneas:
+            self.error1.setText(f"Procesamiento de Datos Se Ejecuto Correctamente. Se descartaron {self.filas_texto_descartadas} muestras con datos no numericos")
+            self._avisar_celdas(self.celdas_erroneas,
+                                "Las siguientes celdas tienen texto donde se esperaba un numero.\n"
+                                "Esas muestras NO se clasificaran. Corrija las celdas y vuelva a importar si desea incluirlas.")
         else:
             self.error1.setText("Procesamiento de Datos Se Ejecuto Correctamente")
         self.Folder.setEnabled(True)
         self.carga.clear()
 
 
+    def _columnas_presentes(self, df, columnas, hoja):
+        faltantes = [c for c in columnas if c not in df.columns]
+        if not faltantes:
+            return True
+        fila = FILA_ENCABEZADO[hoja]
+        mensaje = (f"En la hoja '{hoja}' no se encontraron estas columnas en la fila {fila} (encabezados):\n"
+                   + ", ".join(f"'{c}'" for c in faltantes)
+                   + "\n\nRevise que los encabezados esten en la fila correcta y con el mismo nombre.")
+        QMessageBox.critical(self, f"Columnas faltantes en la hoja '{hoja}'", mensaje)
+        self.error1.setText("Se recomienda revisar las columnas del archivo y volver a importar")
+        self.carga.clear()
+        return False
+
+    def _avisar_celdas(self, celdas, encabezado, maximo=25):
+        # celdas: lista de (hoja, celda, columna, Sample_ID, valor)
+        lineas = []
+        for hoja, celda, columna, muestra, valor in celdas:
+            try:
+                muestra = int(muestra)
+            except (TypeError, ValueError):
+                pass
+            lineas.append(f"- Hoja '{hoja}', celda {celda} (columna '{columna}', muestra {muestra}): {valor!r}")
+        registrar(encabezado + "\n" + "\n".join(lineas))
+        texto = "\n".join(lineas[:maximo])
+        if len(lineas) > maximo:
+            texto += f"\n... y {len(lineas) - maximo} celdas mas"
+            if LOG_PATH:
+                texto += f" (lista completa en {LOG_PATH})"
+        QMessageBox.warning(self, "Datos no validos en el archivo", f"{encabezado}\n\n{texto}")
+
     def seleccionar_carpeta(self):
         self.error1.clear()
         folder_path = QFileDialog.getExistingDirectory(self, "Seleccionar carpeta")
         if folder_path:
+            archivo = ''
             try:
-                self.ModelRocas = load(f'{folder_path}/1-Rocas.joblib') #1-XGBClassifier_Rocas.joblib
-                self.ModelMetasedimentario = load(f'{folder_path}/2-Lito_Metased.joblib') #2-LGBMClassifier_Lito_Metased.joblib
-                self.ModelIntrusivo = load(f'{folder_path}/3-Lito_Intrusivo.joblib') #3-XGBClassifier_Lito_Intrusivo.joblib
-                self.ModelBrecha = load(f'{folder_path}/4-Lito_Brecha.joblib') #4-LGBMClassifier_Lito_Brecha.joblib
-                self.ModelAlterInt = load(f'{folder_path}/5-Alter_Int.joblib')  #5-LGBMClassifier_Alter_Int.joblib
+                # Los modelos se guardaron con xgboost 2.0 / scikit-learn 1.2.2. Las versiones nuevas avisan
+                # al cargarlos; se valido que las predicciones son identicas, por eso los avisos van solo al log.
+                with warnings.catch_warnings(record=True) as avisos:
+                    warnings.simplefilter("always")
+                    archivo = '1-Rocas.joblib'
+                    self.ModelRocas = load(os.path.join(folder_path, archivo))  # XGBClassifier
+                    archivo = '2-Lito_Metased.joblib'
+                    self.ModelMetasedimentario = load(os.path.join(folder_path, archivo))  # LGBMClassifier
+                    archivo = '3-Lito_Intrusivo.joblib'
+                    self.ModelIntrusivo = load(os.path.join(folder_path, archivo))  # XGBClassifier
+                    archivo = '4-Lito_Brecha.joblib'
+                    self.ModelBrecha = load(os.path.join(folder_path, archivo))  # LGBMClassifier
+                    archivo = '5-Alter_Int.joblib'
+                    self.ModelAlterInt = load(os.path.join(folder_path, archivo))  # LGBMClassifier
+                registrar("Modelos cargados desde " + folder_path + "\n" + diagnostico_entorno()
+                          + "".join(f"\n  aviso: {str(a.message).splitlines()[0]}" for a in avisos))
                 self.error1.setText("Los modelos se han cargado correctamente.")
                 self.Class.setEnabled(True)
             except Exception as e:
-                mensaje = f"Error: {e}. Revisar que la carpeta sea la correcta, o ningun modelo se elimino"
+                registrar(f"Error cargando {archivo}:\n" + traceback.format_exc() + "\n" + diagnostico_entorno())
+                mensaje = f"Error al cargar el modelo '{archivo}': {e}.\nRevisar que la carpeta sea la correcta y que no se haya eliminado ningun modelo."
                 QMessageBox.critical(self, "Error al cargar modelos", mensaje)
 
     def realizar_prediccion(self):
         self.error1.clear()
+        paso = "Preparando datos"
         try:
             os.environ["LOKY_MAX_CPU_COUNT"] = "4" 
             total_steps = 4
             self.carga.setText("Clasificando Rocas")
             self.Barra.setValue(int(1 * (100 / total_steps)))
-            self.TData['Roca_Predict'] = self.ModelRocas.predict(self.TData[self.features_Rocas])
+            QtWidgets.QApplication.processEvents()
+            registrar(f"Inicio de clasificacion: {len(self.TData)} muestras")
+            paso = "Clasificando Rocas (modelo 1-Rocas)"
+            pred, prob = predecir(self.ModelRocas, self.TData, self.features_Rocas)
             rocas_labels = { 0 : 'Brecha',  1:'Intrusivo',  2:'Metasedimentario'}
-            self.TData['Roca_Predict'] = self.TData['Roca_Predict'].replace(rocas_labels)
-            Roca_Prob = self.ModelRocas.predict_proba(self.TData[self.features_Rocas])
-            max_prob_roca = np.max(Roca_Prob, axis=1)
-            self.TData['Roca_Prob'] = max_prob_roca
+            self.TData['Roca_Predict'] = mapear(pd.Series(pred, index=self.TData.index), rocas_labels)
+            self.TData['Roca_Prob'] = prob
             Metased = self.TData[self.TData['Roca_Predict'] == 'Metasedimentario']
             Intrusivo = self.TData[self.TData['Roca_Predict'] == 'Intrusivo']
             Brecha = self.TData[self.TData['Roca_Predict'] == 'Brecha']
             Metased = Metased.copy()  
-            Metased['Litologia_Predict'] = self.ModelMetasedimentario.predict(Metased[self.features_Metasedimentarios])
-            metased_labels = { 0 : 'Hornfels',  1:'Sedimentos calcareos',  2:'Skarn', 3:'Skarn magnetita'}
-            Metased['Litologia_Predict'] = Metased['Litologia_Predict'].replace(metased_labels)
             self.carga.setText("Clasificando Litologias")
             self.Barra.setValue(int(2 * (100 / total_steps)))
-            Meta_Prob = self.ModelMetasedimentario.predict_proba(Metased[self.features_Metasedimentarios])
-            max_prob_sed = np.max(Meta_Prob, axis=1)
-            Metased['Litologia_Prob'] = max_prob_sed
+            QtWidgets.QApplication.processEvents()
+            paso = "Clasificando Litologias (modelo 2-Lito_Metased)"
+            pred, prob = predecir(self.ModelMetasedimentario, Metased, self.features_Metasedimentarios)
+            metased_labels = { 0 : 'Hornfels',  1:'Sedimentos calcareos',  2:'Skarn', 3:'Skarn magnetita'}
+            Metased['Litologia_Predict'] = mapear(pd.Series(pred, index=Metased.index, dtype=object), metased_labels)
+            Metased['Litologia_Prob'] = prob
             Intrusivo = Intrusivo.copy()
-            Intrusivo['Litologia_Predict'] =  self.ModelIntrusivo.predict(Intrusivo[self.features_Intrusivos])
+            paso = "Clasificando Litologias (modelo 3-Lito_Intrusivo)"
+            pred, prob = predecir(self.ModelIntrusivo, Intrusivo, self.features_Intrusivos)
             intrusivo_labels = { 0 : 'Diorita',  1:'Granodiorita',  2:'Porfido cuarcifero', 3:'Porfido dacitico', 4:'Porfido feldespatico', 5: 'Porfido yantac'}
-            Intrusivo['Litologia_Predict'] = Intrusivo['Litologia_Predict'].replace(intrusivo_labels)
-            Int_Prob = self.ModelIntrusivo.predict_proba(Intrusivo[self.features_Intrusivos])
-            max_prob_int = np.max(Int_Prob, axis=1)
-            Intrusivo['Litologia_Prob'] = max_prob_int
+            Intrusivo['Litologia_Predict'] = mapear(pd.Series(pred, index=Intrusivo.index, dtype=object), intrusivo_labels)
+            Intrusivo['Litologia_Prob'] = prob
             Brecha = Brecha.copy()
-            Brecha['Litologia_Predict'] = self.ModelBrecha.predict(Brecha[self.features_Brechas])
+            paso = "Clasificando Litologias (modelo 4-Lito_Brecha)"
+            pred, prob = predecir(self.ModelBrecha, Brecha, self.features_Brechas)
             Brecha_labels =  {0: 'Brecha con fragmentos igneos', 1: 'Brecha con fragmentos sedimentarios'}
-            Brecha['Litologia_Predict'] = Brecha['Litologia_Predict'].replace(Brecha_labels)
-            Bx_Prob = self.ModelBrecha.predict_proba(Brecha[self.features_Brechas])
-            max_prob_bx = np.max(Bx_Prob, axis=1)
-            Brecha['Litologia_Prob'] = max_prob_bx
+            Brecha['Litologia_Predict'] = mapear(pd.Series(pred, index=Brecha.index, dtype=object), Brecha_labels)
+            Brecha['Litologia_Prob'] = prob
             self.carga.setText("Clasificando Alteraciones")
             self.Barra.setValue(int(3 * (100 / total_steps)))
+            QtWidgets.QApplication.processEvents()
+            paso = "Clasificando Alteraciones (modelo 5-Alter_Int)"
             result = pd.merge(Metased, Intrusivo, how='outer')
             result = pd.merge(result, Brecha, how='outer')
             Dominios = {'Skarn':'Skarn de serpentina-magnetita', 'Sedimentos calcareos': 'Sedimentos calcareos - marmol', 
@@ -311,9 +475,9 @@ class App(QtWidgets.QMainWindow, Ui_MainWindow):
             filtro_predecir = result['Alteracion_Predict'] == 'Predecir'
             datos_predecir = result[filtro_predecir].copy()
             result = result[~filtro_predecir]
-            datos_predecir['Alteracion_Predict'] = self.ModelAlterInt.predict(datos_predecir[self.feautures_Alter_Int])
+            pred, _ = predecir(self.ModelAlterInt, datos_predecir, self.feautures_Alter_Int)
             Alter_Int_labels =  {0: 'Filica', 1: 'Potasica', 2: 'Propilitica'}
-            datos_predecir['Alteracion_Predict'] = datos_predecir['Alteracion_Predict'].replace(Alter_Int_labels)
+            datos_predecir['Alteracion_Predict'] = mapear(pd.Series(pred, index=datos_predecir.index, dtype=object), Alter_Int_labels)
             result = pd.merge(result, datos_predecir, how='outer')
             condicion_dio_prop = (result['Litologia_Predict'] == 'Diorita') & (result['Alteracion_Predict'] == 'Potasica')
             condicion_grano_prop = (result['Litologia_Predict'] == 'Granodiorita') & (result['Alteracion_Predict'] == 'Propilitica')
@@ -324,6 +488,7 @@ class App(QtWidgets.QMainWindow, Ui_MainWindow):
             self.result_clean = result[result['Litologia_Prob'] > 0.5]
             self.carga.setText("Optimizando...")
             self.Barra.setValue(int(4 * (100 / total_steps)))
+            paso = "Optimizando (filtros por coordenadas)"
             if not self.result_clean['Actual East'].isnull().any() and not self.result_clean['Actual North'].isnull().any():
                 self.result_clean = self.result_clean[~((self.result_clean['Actual East'] < 375625) & (self.result_clean['Litologia_Predict'] == 'Granodiorita'))]
                 self.result_clean = self.result_clean[~((self.result_clean['Actual East'] > 375625) & (self.result_clean['Litologia_Predict'] == 'Diorita'))]
@@ -364,11 +529,25 @@ class App(QtWidgets.QMainWindow, Ui_MainWindow):
             mapeoCodAlter = {'Skarn de serpentina-magnetita': 10, 'Skarn de magnetita': 18, 'Hornfels de Diopsido': 12,
                           'Potasica': 2, 'Filica': 4, 'Propilitica': 3, 'Silicificacion': 6, 'Skarn de Actinolita-Tremolita': 9,
                           'Sedimentos calcareos - marmol': 15}
+            paso = "Preparando exportacion"
             self.result_clean = self.result_clean.copy()
-            self.result_clean['Cod_Litologia_Predict'] = self.result_clean['Litologia_Predict'].replace(mapeoCodLito)
-            self.result_clean['Cod_Alteracion_Predict'] = self.result_clean['Alteracion_Predict'].replace(mapeoCodAlter)
-            self.result_clean['Banco'] = self.result_clean['Sample Site Name'].str.slice(0,4)
-            self.result_clean['Banco'] = self.result_clean['Banco'].astype('int')
+            self.result_clean['Cod_Litologia_Predict'] = mapear(self.result_clean['Litologia_Predict'], mapeoCodLito)
+            self.result_clean['Cod_Alteracion_Predict'] = mapear(self.result_clean['Alteracion_Predict'], mapeoCodAlter)
+            # El banco son los 4 primeros caracteres de 'Sample Site Name' (ej. 4275-D5001-0001 -> 4275)
+            nombre_sitio = self.result_clean['Sample Site Name']
+            banco = pd.to_numeric(nombre_sitio.astype(str).str.slice(0,4), errors='coerce')
+            banco_invalido = banco.isna()
+            if banco_invalido.any():
+                _, _, letra = self.ubicacion_columnas['Sample Site Name']
+                celdas = [(HOJA_BD, f"{letra}{int(f)}", 'Sample Site Name', m, v if pd.notna(v) else '(vacia)')
+                          for f, m, v in zip(self.result_clean.loc[banco_invalido, '_fila_BD'],
+                                             self.result_clean.loc[banco_invalido, 'Sample_ID'],
+                                             nombre_sitio[banco_invalido])]
+                self._avisar_celdas(celdas, "Estas muestras tienen un 'Sample Site Name' que no empieza con el numero de banco "
+                                            "(ej. 4275-D5001-0001). No se incluiran en los resultados.")
+                self.result_clean = self.result_clean[~banco_invalido]
+                banco = banco[~banco_invalido]
+            self.result_clean['Banco'] = banco.astype('int')
             self.export = pd.DataFrame()
             self.export['Sample Site Name'] = self.result_clean['Sample Site Name']
             self.export['Actual East'] = self.result_clean['Actual East']
@@ -383,6 +562,14 @@ class App(QtWidgets.QMainWindow, Ui_MainWindow):
             self.export['Alteracion_Predict'] = self.result_clean['Alteracion_Predict']
             self.export['Cod_Litologia_Predict'] = self.result_clean['Cod_Litologia_Predict']
             self.export['Cod_Alteracion_Predict'] = self.result_clean['Cod_Alteracion_Predict']            
+            paso = "Preparando lista de mallas"
+            self.plot = self.export.copy()
+            self.plot['Malla'] = self.export['Sample Site Name'].str.slice(0,10)
+            self.plot['Taladro'] = self.export['Sample Site Name'].str.slice(-4)
+            self.list = sorted(self.plot['Malla'].unique())
+            self.ListaLook.clear()
+            self.ListaLook.addItems(self.list)
+            registrar(f"Clasificacion terminada: {len(self.export)} muestras, {len(self.list)} mallas")
             self.error1.setText("La clasificacion se completo correctamente")
             self.Export.setEnabled(True)
             self.plit.setEnabled(True)
@@ -390,24 +577,19 @@ class App(QtWidgets.QMainWindow, Ui_MainWindow):
             self.selectM.setEnabled(True)
             self.MostrarMalla.setEnabled(True)
             self.carga.clear()
-        except ValueError as e:
-            mensaje = f"Error: {e}. Revisar que el archivo excel, incluya todos los datos completos en valores de ICP y XRD; o pruebe con otro archivo"
-            QMessageBox.critical(self, "Error al clasificar", mensaje)
-            self.carga.clear()
         except Exception as e:
-            mensaje = f"Error: {e}. Revisar que el archivo excel, incluya todos los datos completos en valores de ICP y XRD; o pruebe con otro archivo"
+            registrar(f"Error en el paso '{paso}':\n" + traceback.format_exc() + "\n" + diagnostico_entorno())
+            mensaje = f"Error en el paso '{paso}':\n{e}"
+            if "access violation" in str(e).lower():
+                mensaje += ("\n\nEs un fallo interno de la libreria del modelo (no de los datos del Excel). "
+                            "Suele deberse a DLL mezcladas al compilar el .exe; compilar desde un entorno venv limpio con requirements.txt.")
+            else:
+                mensaje += "\n\nRevisar que el archivo Excel incluya todos los datos de ICP y XRD, o pruebe con otro archivo."
+            if LOG_PATH:
+                mensaje += f"\n\nDetalle guardado en: {LOG_PATH}"
             QMessageBox.critical(self, "Error al clasificar", mensaje)
             self.carga.clear()
-        self.plot = self.export.copy()
-        self.plot['Malla'] = self.export['Sample Site Name'].str.slice(0,10)
-        self.plot['Taladro'] = self.export['Sample Site Name'].str.slice(-4)
-        self.list = sorted(self.plot['Malla'].unique())
-        #dflista = pd.DataFrame(self.plot['Malla'].unique())
-        #dflista = dflista.rename(columns={0:"Malla"})
-        #dflista = dflista.sort_values("Malla")
-        #dflista = dflista.astype(str)
-        self.ListaLook.addItems(self.list)
-        #self.Lista.addItems(dflista['Malla'].tolist())
+            return
 
     def mostrar_ocultar(self):
         if self.ListaLook.isHidden():
@@ -842,7 +1024,21 @@ class App(QtWidgets.QMainWindow, Ui_MainWindow):
             self.label.clear()
             self.label.hide()
         
+def _error_no_controlado(tipo, valor, tb):
+    # PyQt5 cierra la aplicacion ante cualquier excepcion no capturada; aqui se registra y se muestra
+    registrar("Error no controlado:\n" + "".join(traceback.format_exception(tipo, valor, tb)))
+    try:
+        mensaje = f"{tipo.__name__}: {valor}"
+        if LOG_PATH:
+            mensaje += f"\n\nDetalle guardado en: {LOG_PATH}"
+        QMessageBox.critical(None, "Error inesperado", mensaje)
+    except Exception:
+        pass
+
+
 if __name__ == "__main__":
+    sys.excepthook = _error_no_controlado
+    registrar("Inicio de la aplicacion\n" + diagnostico_entorno())
     app =  QtWidgets.QApplication(sys.argv)
     window = App()
     window.show()
